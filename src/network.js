@@ -1,7 +1,8 @@
 /**
  * Client Multiplayer Hangout & Live Global Leaderboard Manager
- * Connects over platform.connectSocket (TTMinis.game.connectSocket / Browser WebSocket)
- * and platform.httpRequest (TTMinis.game.request / fetch).
+ * Dual-transport:
+ *  - WebSocket (`TTMinis.game.connectSocket` / Browser WebSocket) when `CONFIG.SERVER_WS_URL` is set (local dev / WS servers)
+ *  - Lightweight HTTPS Room Sync (`POST /api/sync`) when `CONFIG.SERVER_WS_URL` is empty (Vercel Serverless + Supabase!)
  * Gracefully degrades to offline mode if server is unreachable.
  */
 
@@ -17,6 +18,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   let socket = null;
   let connected = false;
   let reconnectTimer = null;
+  let httpPollTimer = null;
+  let httpPollInFlight = false;
   let lastSendTs = 0;
   let lastSentKey = '';
   let localPlayerId = null;
@@ -25,6 +28,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   let onlineCount = 1;
   let liveGlobalRows = null;
   let isFetchingLeaderboard = false;
+  let lastLocalCatch = null; // { speciesId, speciesName, rarity, kg, at }
 
   function findSpecies(id) {
     return FISH_SPECIES.find((f) => f.id === id) || FISH_SPECIES[0];
@@ -50,6 +54,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         happyTimer: 0,
         bubbleDuration: 0,
         bubbleSpecies: null,
+        lastSeenCatchAt: peerData.lastCatch?.at || 0,
         phaseOffset: Math.random() * 6,
       });
     } else {
@@ -62,6 +67,17 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       if (peerData.fishingPhase) prev.fishingPhase = peerData.fishingPhase;
       if (Number.isFinite(peerData.bobberX)) prev.bobberX = peerData.bobberX;
       if (Number.isFinite(peerData.bobberY)) prev.bobberY = peerData.bobberY;
+
+      // Detect newly caught fish via HTTPS Sync timestamp
+      if (peerData.lastCatch && peerData.lastCatch.at > (prev.lastSeenCatchAt || 0)) {
+        prev.lastSeenCatchAt = peerData.lastCatch.at;
+        prev.happyTimer = 2.4;
+        prev.bubbleSpecies = findSpecies(peerData.lastCatch.speciesId);
+        prev.bubbleDuration = 3.8;
+        if (peerData.lastCatch.rarity && peerData.lastCatch.rarity !== 'common' && peerData.lastCatch.rarity !== 'uncommon') {
+          callbacks.onToast?.(`★ ${prev.name} dapat ${peerData.lastCatch.speciesName} (${peerData.lastCatch.kg}kg)!`, '#fde047');
+        }
+      }
     }
   }
 
@@ -106,8 +122,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     }
   }
 
+  // --- Mode 1: WebSocket Transport (local dev / WS servers) ---
   function scheduleReconnect() {
-    if (reconnectTimer || !CONFIG.ENABLE_MULTIPLAYER) return;
+    if (reconnectTimer || !CONFIG.ENABLE_MULTIPLAYER || !CONFIG.SERVER_WS_URL) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       openWebSocket();
@@ -115,8 +132,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   }
 
   function openWebSocket() {
-    if (!CONFIG.ENABLE_MULTIPLAYER || !localPlayerId) return;
-    if (CONFIG.SERVER_WS_URL.includes('YOUR_BACKEND_DOMAIN')) return;
+    if (!CONFIG.ENABLE_MULTIPLAYER || !localPlayerId || !CONFIG.SERVER_WS_URL) return;
 
     const url = `${CONFIG.SERVER_WS_URL}?room=${encodeURIComponent(currentRoom)}`;
     try {
@@ -159,6 +175,65 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     });
   }
 
+  // --- Mode 2: HTTPS Hangout Sync (Vercel Serverless + Supabase!) ---
+  async function runHttpSyncOnce() {
+    if (httpPollInFlight || !CONFIG.SERVER_HTTP_URL || !localPlayerId) return;
+    httpPollInFlight = true;
+    try {
+      const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1, isWalking: false, fishingPhase: 'idle' };
+      const res = await platform.httpRequest({
+        url: `${CONFIG.SERVER_HTTP_URL}/api/sync`,
+        method: 'POST',
+        data: {
+          playerId: localPlayerId,
+          room: currentRoom,
+          name: localPlayerName,
+          characterId: store.state.characterId,
+          rodId: store.getEquippedRod().id,
+          x: Math.round(local.x || 895),
+          facing: local.facing || 1,
+          isWalking: Boolean(local.isWalking),
+          fishingPhase: local.fishingPhase || 'idle',
+          bobberX: Math.round(local.bobberX || 0),
+          bobberY: Math.round(local.bobberY || 0),
+          lastCatch: lastLocalCatch,
+        },
+      });
+
+      if (res && res.ok) {
+        connected = true;
+        onlineCount = res.onlineCount || 1;
+        const activeIds = new Set();
+        if (Array.isArray(res.peers)) {
+          for (const p of res.peers) {
+            activeIds.add(p.playerId);
+            const isNew = !remotePlayers.has(p.playerId);
+            upsertRemotePeer(p);
+            if (isNew && remotePlayers.size > 0) {
+              callbacks.onToast?.(`${p.name} di dermaga!`, '#4ade80');
+            }
+          }
+        }
+        // Remove peers who left / timed out
+        for (const pid of Array.from(remotePlayers.keys())) {
+          if (!activeIds.has(pid)) remotePlayers.delete(pid);
+        }
+      }
+    } catch {
+      connected = false;
+    } finally {
+      httpPollInFlight = false;
+    }
+  }
+
+  function startHttpSyncLoop() {
+    if (httpPollTimer || !CONFIG.SERVER_HTTP_URL) return;
+    runHttpSyncOnce();
+    syncScore();
+    fetchLeaderboard();
+    httpPollTimer = setInterval(runHttpSyncOnce, 1300);
+  }
+
   async function init() {
     if (!CONFIG.ENABLE_MULTIPLAYER) return;
     try {
@@ -166,7 +241,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       if (auth.name) localPlayerName = auth.name;
       localPlayerId = auth.guestId || `p_${Math.random().toString(36).slice(2, 8)}`;
 
-      if (!CONFIG.SERVER_HTTP_URL.includes('YOUR_BACKEND_DOMAIN')) {
+      if (CONFIG.SERVER_HTTP_URL) {
         try {
           const session = await platform.httpRequest({
             url: `${CONFIG.SERVER_HTTP_URL}/api/auth/session`,
@@ -178,23 +253,27 @@ export function createNetworkManager(platform, store, callbacks = {}) {
             localPlayerName = session.name || localPlayerName;
           }
         } catch {
-          // Server offline -> continue gracefully in offline prototype mode
+          // Server offline -> continue gracefully in local mode
         }
       }
 
       store.state.playerName = localPlayerName;
-      openWebSocket();
+
+      if (CONFIG.SERVER_WS_URL) {
+        openWebSocket();
+      } else if (CONFIG.SERVER_HTTP_URL) {
+        startHttpSyncLoop();
+      }
     } catch {
       // Graceful offline fallback
     }
   }
 
   function update(dt) {
-    // Smoothly interpolate all remote players across island & pier
     for (const peer of remotePlayers.values()) {
       const dx = peer.x - peer.displayX;
-      peer.displayX = Math.abs(dx) < 0.8 ? peer.x : lerp(peer.displayX, peer.x, Math.min(1, dt * 11));
-      const movingVisually = peer.isWalking || Math.abs(dx) > 2.5;
+      peer.displayX = Math.abs(dx) < 0.8 ? peer.x : lerp(peer.displayX, peer.x, Math.min(1, dt * 7.5));
+      const movingVisually = peer.isWalking || Math.abs(dx) > 3.0;
       if (movingVisually) {
         peer.walkAnim += dt * 8.5;
       } else {
@@ -208,7 +287,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   function sendLocalState(localState) {
     if (!connected || !socket) return;
     const now = Date.now();
-    if (now - lastSendTs < 80) return; // max ~12.5 Hz
+    if (now - lastSendTs < 80) return;
 
     const payload = {
       type: 'state',
@@ -231,6 +310,14 @@ export function createNetworkManager(platform, store, callbacks = {}) {
 
   function sendCatch(caught) {
     const rod = store.getEquippedRod();
+    lastLocalCatch = {
+      speciesId: caught.species.id,
+      speciesName: caught.species.name,
+      rarity: caught.species.rarity,
+      kg: caught.kg,
+      at: Date.now(),
+    };
+
     if (connected && socket) {
       socket.send(JSON.stringify({
         type: 'catch',
@@ -242,12 +329,14 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         rodName: rod.name,
         totalCaught: store.state.totalCaught,
       }));
+    } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
+      runHttpSyncOnce();
     }
     syncScore();
   }
 
   function syncScore() {
-    if (!localPlayerId || CONFIG.SERVER_HTTP_URL.includes('YOUR_BACKEND_DOMAIN')) return;
+    if (!localPlayerId || !CONFIG.SERVER_HTTP_URL) return;
     const rod = store.getEquippedRod();
     platform.httpRequest({
       url: `${CONFIG.SERVER_HTTP_URL}/api/score`,
@@ -264,7 +353,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   }
 
   function fetchLeaderboard() {
-    if (isFetchingLeaderboard || CONFIG.SERVER_HTTP_URL.includes('YOUR_BACKEND_DOMAIN')) return;
+    if (isFetchingLeaderboard || !CONFIG.SERVER_HTTP_URL) return;
     isFetchingLeaderboard = true;
     platform.httpRequest({
       url: `${CONFIG.SERVER_HTTP_URL}/api/leaderboard`,

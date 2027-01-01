@@ -42,14 +42,15 @@ if (args.appid) {
 if (args.backend) {
   const cleanHttp = args.backend.replace(/\/+$/, '');
   if (!cleanHttp.startsWith('https://')) {
-    console.error('[ERROR] URL backend untuk TikTok WAJIB dimulai dengan https:// (contoh: https://chibi-cast-server.onrender.com)');
+    console.error('[ERROR] URL backend untuk TikTok WAJIB dimulai dengan https:// (contoh: https://chibi-cast.vercel.app)');
     process.exit(1);
   }
-  const cleanWs = cleanHttp.replace(/^https:\/\//, 'wss://') + '/ws';
+  const isVercel = args.mode === 'vercel' || cleanHttp.includes('.vercel.app');
+  const cleanWs = isVercel ? '' : cleanHttp.replace(/^https:\/\//, 'wss://') + '/ws';
   const cfgPath = path.join(ROOT, 'src', 'config.js');
   const content = `/**
  * Environment & Server Endpoint Configuration
- * Configured for Chibi Cast production / TikTok DevTool.
+ * Configured for Chibi Cast (${isVercel ? 'Vercel HTTPS Sync + Supabase' : 'WebSocket Backend'}).
  */
 
 function detectBrowserOrigin() {
@@ -60,17 +61,18 @@ function detectBrowserOrigin() {
 }
 
 const browserOrigin = detectBrowserOrigin();
-const browserWsOrigin = browserOrigin ? browserOrigin.replace(/^http/, 'ws') : null;
+const isLocalDev = Boolean(browserOrigin && (browserOrigin.includes('127.0.0.1') || browserOrigin.includes('localhost')));
+const browserWsOrigin = isLocalDev ? browserOrigin.replace(/^http/, 'ws') : null;
 
 export const CONFIG = {
   SERVER_HTTP_URL: browserOrigin || '${cleanHttp}',
-  SERVER_WS_URL: (browserWsOrigin ? \`\${browserWsOrigin}/ws\` : '${cleanWs}'),
+  SERVER_WS_URL: browserWsOrigin ? \`\${browserWsOrigin}/ws\` : '${cleanWs}',
   DEFAULT_ROOM: 'dermaga-1',
   ENABLE_MULTIPLAYER: true,
 };
 `;
   fs.writeFileSync(cfgPath, content, 'utf8');
-  console.log(`[OK] src/config.js -> HTTP = "${cleanHttp}" | WS = "${cleanWs}"`);
+  console.log(`[OK] src/config.js -> HTTP = "${cleanHttp}" | Transport = ${isVercel ? 'HTTPS Sync (Vercel)' : 'WSS (' + cleanWs + ')'}`);
 }
 
 console.log('\nLangkah berikutnya: jalankan "npm run build:tiktok" untuk menghasilkan dist-tiktok/ & chibi-cast-tiktok.zip!');

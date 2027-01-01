@@ -113,15 +113,15 @@ console.log(`Unpacked size  : ${totalMB.toFixed(2)} MB / 4.00 MB limit -> ${tota
 
 const warnings = [];
 if (!projCfg.appid || projCfg.appid.includes('REPLACE_WITH')) {
-  warnings.push('Client Key belum diisi -> jalankan: npm run configure -- --appid=CLIENT_KEY_KAMU --backend=https://URL_RENDER_KAMU');
+  warnings.push('Client Key belum diisi -> jalankan: npm run configure -- --appid=CLIENT_KEY_KAMU');
 }
-if (configSrc.includes('YOUR_BACKEND_DOMAIN')) {
-  warnings.push('Backend URL belum diisi -> deploy ke Render.com lalu jalankan: npm run configure -- --backend=https://URL_RENDER_KAMU');
+if (!configSrc.includes('https://')) {
+  console.log('Backend mode   : Offline / Lokal (aman untuk tes TikTok DevTool tanpa domain server dulu)');
 }
 
 if (warnings.length > 0) {
   console.log('\nChecklist sebelum preview/upload ke TikTok:');
   warnings.forEach((w, i) => console.log(`  ${i + 1}. ${w}`));
 } else {
-  console.log('\nSemua pengecekan siap rilis TikTok PASSED! Silakan tes di DevTool atau upload chibi-cast-tiktok.zip.');
+  console.log('\nSemua pengecekan siap rilis TikTok PASSED! Silakan buka dist-tiktok/ di TikTok DevTool atau upload chibi-cast-tiktok.zip.');
 }
