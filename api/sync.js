@@ -1,9 +1,14 @@
 /**
  * Lightweight HTTPS Hangout Room Sync Endpoint for Vercel + Supabase
- * Upserts caller's current position/fishing/held-fish/chat state and returns active peers + recent room chat.
+ * Upserts caller's position/skin/pet/bobber/fishing/held-fish/chat state
+ * and returns active peers, recent room chat, and active Room Luck Party state.
  */
 
 import { jsonResponse, optionsResponse, isSupabaseConfigured, sbRequest, readBodyJson } from './_supabase.js';
+
+const VALID_SKINS = new Set(['boy', 'girl', 'pirate', 'dino', 'sultan']);
+const VALID_PETS = new Set(['cat', 'duck', 'crab', 'dragon']);
+const VALID_BOBBERS = new Set(['classic', 'duck', 'sakura', 'star', 'rainbow']);
 
 export async function OPTIONS() {
   return optionsResponse();
@@ -19,18 +24,25 @@ export async function POST(request) {
     const room = String(body.room || 'dermaga-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'dermaga-1';
 
     if (!isSupabaseConfigured()) {
-      return jsonResponse({ ok: true, room, onlineCount: 1, peers: [], chats: [], supabaseConfigured: false });
+      return jsonResponse({ ok: true, room, onlineCount: 1, peers: [], chats: [], party: null, supabaseConfigured: false });
     }
 
     const playerId = String(body.playerId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const charId = VALID_SKINS.has(body.characterId) ? body.characterId : 'boy';
+    const petId = VALID_PETS.has(body.petId) ? body.petId : null;
+    const bobberId = VALID_BOBBERS.has(body.bobberId) ? body.bobberId : 'classic';
 
     const peerRow = {
       player_id: playerId,
       room,
       name: String(body.name || 'Pemancing').slice(0, 18),
-      character_id: body.characterId === 'girl' ? 'girl' : 'boy',
+      character_id: charId,
       rod_id: String(body.rodId || 'bamboo').slice(0, 16),
+      pet_id: petId,
+      bobber_id: bobberId,
       x: Number.isFinite(body.x) ? Math.round(body.x) : 895,
       facing: body.facing === -1 ? -1 : 1,
       is_walking: Boolean(body.isWalking),
@@ -47,7 +59,7 @@ export async function POST(request) {
     };
 
     if (body.lastCatch && body.lastCatch.at) {
-      peerRow.last_catch_species = String(body.lastCatch.speciesId || 'teri').slice(0, 20);
+      peerRow.last_catch_species = String(body.lastCatch.speciesId || 'teri').slice(0, 24);
       peerRow.last_catch_name = String(body.lastCatch.speciesName || 'Ikan').slice(0, 28);
       peerRow.last_catch_rarity = String(body.lastCatch.rarity || 'common').slice(0, 16);
       peerRow.last_catch_kg = Number(body.lastCatch.kg) || 0.5;
@@ -65,14 +77,17 @@ export async function POST(request) {
       prefer: 'resolution=merge-duplicates,return=minimal',
     });
 
-    // Fetch active peers (last 20s) and latest 18 room chat messages in parallel
-    const cutoffIso = new Date(Date.now() - 20000).toISOString();
-    const [activeRows, chatRows] = await Promise.all([
+    // Fetch active peers, latest 18 room chats, and room party event in parallel
+    const cutoffIso = new Date(nowMs - 20000).toISOString();
+    const [activeRows, chatRows, eventRows] = await Promise.all([
       sbRequest(
-        `room_peers?room=eq.${encodeURIComponent(room)}&last_seen=gte.${encodeURIComponent(cutoffIso)}&select=player_id,name,character_id,rod_id,x,facing,is_walking,fishing_phase,bobber_x,bobber_y,last_catch_species,last_catch_name,last_catch_rarity,last_catch_kg,last_catch_at,held_species_id,held_kg,chat_text,chat_at&limit=15`
+        `room_peers?room=eq.${encodeURIComponent(room)}&last_seen=gte.${encodeURIComponent(cutoffIso)}&select=player_id,name,character_id,rod_id,pet_id,bobber_id,x,facing,is_walking,fishing_phase,bobber_x,bobber_y,last_catch_species,last_catch_name,last_catch_rarity,last_catch_kg,last_catch_at,held_species_id,held_kg,chat_text,chat_at&limit=15`
       ),
       sbRequest(
         `room_chat?room=eq.${encodeURIComponent(room)}&select=id,player_id,name,text,created_at&order=id.desc&limit=18`
+      ).catch(() => []),
+      sbRequest(
+        `room_events?room=eq.${encodeURIComponent(room)}&select=party_host,party_until&limit=1`
       ).catch(() => []),
     ]);
 
@@ -82,8 +97,10 @@ export async function POST(request) {
       .map((r) => ({
         playerId: r.player_id,
         name: r.name,
-        characterId: r.character_id,
+        characterId: VALID_SKINS.has(r.character_id) ? r.character_id : 'boy',
         rodId: r.rod_id,
+        petId: VALID_PETS.has(r.pet_id) ? r.pet_id : null,
+        bobberId: VALID_BOBBERS.has(r.bobber_id) ? r.bobber_id : 'classic',
         x: r.x,
         facing: r.facing,
         isWalking: r.is_walking,
@@ -115,8 +132,14 @@ export async function POST(request) {
         playerId: c.player_id,
         name: c.name,
         text: c.text,
-        at: c.created_at ? new Date(c.created_at).getTime() : Date.now(),
+        at: c.created_at ? new Date(c.created_at).getTime() : nowMs,
       }));
+
+    const ev = Array.isArray(eventRows) && eventRows[0] ? eventRows[0] : null;
+    const partyUntil = ev ? Number(ev.party_until) || 0 : 0;
+    const party = partyUntil > nowMs
+      ? { active: true, host: ev.party_host || 'Sultan', until: partyUntil }
+      : { active: false, host: '', until: 0 };
 
     return jsonResponse({
       ok: true,
@@ -124,6 +147,7 @@ export async function POST(request) {
       onlineCount: Math.max(1, list.length),
       peers,
       chats,
+      party,
     });
   } catch (err) {
     console.error('[api/sync] Error:', err);

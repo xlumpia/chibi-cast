@@ -1,17 +1,16 @@
 /**
- * Client Multiplayer Hangout, Room Chat, Held Fish Sync & Live Global Leaderboard Manager
- * Dual-transport:
- *  - WebSocket (`TTMinis.game.connectSocket` / Browser WebSocket) when `CONFIG.SERVER_WS_URL` is set
- *  - Quota-friendly Adaptive HTTPS Room Sync (`POST /api/sync` + `POST /api/chat`) on Vercel + Supabase
- * Auto-pauses background polling when the app/tab is hidden to save server quota and battery.
+ * Client Multiplayer Hangout, Room Chat, Held Fish, Skins/Pets/Bobbers,
+ * Island Room Switching, Room Luck Party & Live Global Leaderboard Manager
  */
 
 import { CONFIG } from './config.js';
-import { FISH_SPECIES } from './data.js';
+import { FISH_SPECIES, CHARACTER_SKINS } from './data.js';
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
+
+const VALID_SKIN_IDS = new Set(CHARACTER_SKINS.map((s) => s.id));
 
 export function createNetworkManager(platform, store, callbacks = {}) {
   const remotePlayers = new Map(); // playerId -> interpolated peer state
@@ -28,19 +27,31 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   let lastSentKey = '';
   let localPlayerId = null;
   let localPlayerName = store.state.playerName || 'Kamu';
-  let currentRoom = platform.getQueryParam?.('room') || CONFIG.DEFAULT_ROOM;
+  let currentRoom = platform.getQueryParam?.('room') || store.getCurrentIsland?.().room || CONFIG.DEFAULT_ROOM;
   let onlineCount = 1;
   let liveGlobalRows = null;
   let isFetchingLeaderboard = false;
-  let lastLocalCatch = null; // { speciesId, speciesName, rarity, kg, at }
-  let lastLocalChat = null;  // { text, at }
+  let lastLocalCatch = null;
+  let lastLocalChat = null;
   let localChatBubble = { text: '', timer: 0 };
+  let roomParty = { active: false, host: '', until: 0 };
   let unreadChatCount = 0;
   let chatOpen = false;
   let initialChatLoaded = false;
 
   function findSpecies(id) {
     return FISH_SPECIES.find((f) => f.id === id) || FISH_SPECIES[0];
+  }
+
+  function applyPartyState(partyObj) {
+    if (!partyObj) return;
+    const until = Number(partyObj.until) || 0;
+    const active = until > Date.now();
+    const wasActive = roomParty.until > Date.now();
+    roomParty = { active, host: active ? (partyObj.host || 'Sultan') : '', until: active ? until : 0 };
+    if (active && (!wasActive || until > (roomParty._announcedUntil || 0))) {
+      roomParty._announcedUntil = until;
+    }
   }
 
   function pushChatMessage(msg, countAsUnread = true) {
@@ -50,7 +61,6 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     seenChatIds.add(id);
 
     const isMe = Boolean(msg.isMe || (localPlayerId && msg.playerId === localPlayerId));
-    // Avoid duplicating optimistic local message when server echoes it back
     if (isMe && chatMessages.length > 0) {
       const recentDup = chatMessages.find(
         (m) => m.isMe && m.text === msg.text && Math.abs((m.at || 0) - (msg.at || Date.now())) < 15000
@@ -77,7 +87,6 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       unreadChatCount = Math.min(99, unreadChatCount + 1);
     }
 
-    // Trigger speech bubble on matching remote peer if message is fresh (< 12s old)
     if (!isMe && msg.playerId && (Date.now() - (Number(msg.at) || Date.now())) < 12000) {
       const peer = remotePlayers.get(msg.playerId);
       if (peer && (Number(msg.at) || 0) > (peer.lastSeenChatAt || 0)) {
@@ -98,16 +107,21 @@ export function createNetworkManager(platform, store, callbacks = {}) {
           species: findSpecies(peerData.heldFish.speciesId),
         }
       : null;
+    const charId = VALID_SKIN_IDS.has(peerData.characterId) ? peerData.characterId : 'boy';
 
     if (!prev) {
       const freshChat = peerData.lastChat && peerData.lastChat.text && (Date.now() - (peerData.lastChat.at || 0)) < 9000;
+      const startX = peerData.x ?? 860;
       remotePlayers.set(peerData.playerId, {
         playerId: peerData.playerId,
         name: peerData.name || 'Pemancing',
-        characterId: peerData.characterId === 'girl' ? 'girl' : 'boy',
+        characterId: charId,
         rodId: peerData.rodId || 'bamboo',
-        x: peerData.x ?? 860,
-        displayX: peerData.x ?? 860,
+        petId: peerData.petId || null,
+        petX: startX - 38,
+        bobberId: peerData.bobberId || 'classic',
+        x: startX,
+        displayX: startX,
         facing: peerData.facing === -1 ? -1 : 1,
         isWalking: Boolean(peerData.isWalking),
         fishingPhase: peerData.fishingPhase || 'idle',
@@ -126,8 +140,10 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       });
     } else {
       prev.name = peerData.name || prev.name;
-      if (peerData.characterId === 'boy' || peerData.characterId === 'girl') prev.characterId = peerData.characterId;
+      if (VALID_SKIN_IDS.has(peerData.characterId)) prev.characterId = peerData.characterId;
       if (peerData.rodId) prev.rodId = peerData.rodId;
+      if ('petId' in peerData) prev.petId = peerData.petId || null;
+      if (peerData.bobberId) prev.bobberId = peerData.bobberId;
       if (Number.isFinite(peerData.x)) prev.x = peerData.x;
       if (peerData.facing === 1 || peerData.facing === -1) prev.facing = peerData.facing;
       prev.isWalking = Boolean(peerData.isWalking);
@@ -138,7 +154,6 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         prev.heldFish = heldFish;
       }
 
-      // Detect newly caught fish via HTTPS Sync timestamp
       if (peerData.lastCatch && peerData.lastCatch.at > (prev.lastSeenCatchAt || 0)) {
         prev.lastSeenCatchAt = peerData.lastCatch.at;
         prev.happyTimer = 2.4;
@@ -149,7 +164,6 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         }
       }
 
-      // Detect new chat speech bubble on remote peer
       if (peerData.lastChat && peerData.lastChat.text && peerData.lastChat.at > (prev.lastSeenChatAt || 0)) {
         prev.lastSeenChatAt = peerData.lastChat.at;
         if (Date.now() - peerData.lastChat.at < 14000) {
@@ -180,17 +194,21 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         for (const c of msg.chats) pushChatMessage(c, false);
         initialChatLoaded = true;
       }
+      if (msg.party) applyPartyState(msg.party);
     } else if (msg.type === 'peer_join') {
       onlineCount = msg.onlineCount || (remotePlayers.size + 2);
       if (msg.peer) {
         upsertRemotePeer(msg.peer);
-        callbacks.onToast?.(`${msg.peer.name} masuk dermaga!`, '#4ade80');
+        callbacks.onToast?.(`${msg.peer.name} masuk pulau!`, '#4ade80');
       }
     } else if (msg.type === 'peer_state') {
       if (msg.peer) upsertRemotePeer(msg.peer);
     } else if (msg.type === 'room_chat') {
-      if (msg.message) {
-        pushChatMessage(msg.message, true);
+      if (msg.message) pushChatMessage(msg.message, true);
+    } else if (msg.type === 'room_party') {
+      if (msg.party) {
+        applyPartyState(msg.party);
+        callbacks.onToast?.(`★ PESTA HOKI 2x oleh ${msg.party.host}! ★`, '#fde047');
       }
     } else if (msg.type === 'peer_catch') {
       const peer = remotePlayers.get(msg.playerId);
@@ -215,7 +233,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     return { speciesId: held.speciesId, kg: held.kg };
   }
 
-  // --- Mode 1: WebSocket Transport (local dev / WS servers) ---
+  // --- Mode 1: WebSocket Transport ---
   function scheduleReconnect() {
     if (reconnectTimer || !CONFIG.ENABLE_MULTIPLAYER || !CONFIG.SERVER_WS_URL) return;
     reconnectTimer = setTimeout(() => {
@@ -236,17 +254,21 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     }
     if (!socket) return;
 
-    socket.onOpen(() => {
+    const mySocket = socket;
+    mySocket.onOpen(() => {
+      if (socket !== mySocket) return;
       connected = true;
       lastSentKey = '';
       const rod = store.getEquippedRod();
       const initial = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1 };
-      socket.send(JSON.stringify({
+      mySocket.send(JSON.stringify({
         type: 'join',
         playerId: localPlayerId,
         name: localPlayerName,
         characterId: store.state.characterId,
         rodId: rod.id,
+        petId: store.state.equippedPetId || null,
+        bobberId: store.state.equippedBobberId || 'classic',
         x: Math.round(initial.x || 895),
         facing: initial.facing || 1,
         heldFish: getSerializedHeldFish(),
@@ -255,28 +277,30 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       fetchLeaderboard();
     });
 
-    socket.onMessage((data) => handleMessage(data));
+    mySocket.onMessage((data) => {
+      if (socket === mySocket) handleMessage(data);
+    });
 
-    socket.onClose(() => {
+    mySocket.onClose(() => {
+      if (socket !== mySocket) return;
       connected = false;
       remotePlayers.clear();
       onlineCount = 1;
       scheduleReconnect();
     });
 
-    socket.onError(() => {
-      connected = false;
+    mySocket.onError(() => {
+      if (socket === mySocket) connected = false;
     });
   }
 
-  // --- Mode 2: Quota-Friendly Adaptive HTTPS Hangout Sync (Vercel + Supabase) ---
+  // --- Mode 2: Quota-Friendly Adaptive HTTPS Hangout Sync ---
   function scheduleNextHttpSync() {
     if (httpPollTimer) {
       clearTimeout(httpPollTimer);
       httpPollTimer = null;
     }
     if (isAppHidden || !CONFIG.SERVER_HTTP_URL || CONFIG.SERVER_WS_URL) return;
-    // Smart adaptive interval: faster when peers are present or chat is open, slower when solo to save quota!
     const delayMs = (onlineCount > 1 || chatOpen) ? 2000 : 4200;
     httpPollTimer = setTimeout(async () => {
       httpPollTimer = null;
@@ -300,6 +324,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
           name: localPlayerName,
           characterId: store.state.characterId,
           rodId: store.getEquippedRod().id,
+          petId: store.state.equippedPetId || null,
+          bobberId: store.state.equippedBobberId || 'classic',
           x: Math.round(local.x || 895),
           facing: local.facing || 1,
           isWalking: Boolean(local.isWalking),
@@ -326,16 +352,17 @@ export function createNetworkManager(platform, store, callbacks = {}) {
             }
           }
         }
-        // Remove peers who left / timed out
         for (const pid of Array.from(remotePlayers.keys())) {
           if (!activeIds.has(pid)) remotePlayers.delete(pid);
         }
-        // Merge recent room chat messages
         if (Array.isArray(res.chats)) {
           for (const c of res.chats) {
             pushChatMessage(c, initialChatLoaded);
           }
           initialChatLoaded = true;
+        }
+        if (res.party) {
+          applyPartyState(res.party);
         }
       }
     } catch {
@@ -352,7 +379,6 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     fetchLeaderboard();
   }
 
-  // Auto-pause background polling when user leaves tab/minimizes app (saves Vercel quota & phone battery!)
   platform.onHide?.(() => {
     isAppHidden = true;
     if (httpPollTimer) {
@@ -385,9 +411,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
             localPlayerId = session.playerId || localPlayerId;
             localPlayerName = session.name || localPlayerName;
           }
-        } catch {
-          // Server offline -> continue gracefully in local mode
-        }
+        } catch {}
       }
 
       store.state.playerName = localPlayerName;
@@ -397,8 +421,29 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       } else if (CONFIG.SERVER_HTTP_URL) {
         startHttpSyncLoop();
       }
-    } catch {
-      // Graceful offline fallback
+    } catch {}
+  }
+
+  function switchRoom(newRoom) {
+    if (!newRoom || newRoom === currentRoom) return;
+    currentRoom = newRoom;
+    remotePlayers.clear();
+    chatMessages.length = 0;
+    seenChatIds.clear();
+    unreadChatCount = 0;
+    initialChatLoaded = false;
+    onlineCount = 1;
+    roomParty = { active: false, host: '', until: 0 };
+    lastSentKey = '';
+
+    if (CONFIG.SERVER_WS_URL) {
+      const prevSock = socket;
+      socket = null;
+      connected = false;
+      try { prevSock?.close(); } catch {}
+      openWebSocket();
+    } else if (CONFIG.SERVER_HTTP_URL) {
+      runHttpSyncOnce().finally(() => scheduleNextHttpSync());
     }
   }
 
@@ -407,9 +452,15 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       localChatBubble.timer = Math.max(0, localChatBubble.timer - dt);
     }
 
+    if (roomParty.active && roomParty.until <= Date.now()) {
+      roomParty = { active: false, host: '', until: 0 };
+    }
+
     for (const peer of remotePlayers.values()) {
       const dx = peer.x - peer.displayX;
       peer.displayX = Math.abs(dx) < 0.8 ? peer.x : lerp(peer.displayX, peer.x, Math.min(1, dt * 7.5));
+      const desiredPetX = peer.displayX - peer.facing * 42;
+      peer.petX = lerp(peer.petX ?? desiredPetX, desiredPetX, Math.min(1, dt * 5.0));
       const movingVisually = peer.isWalking || Math.abs(dx) > 3.0;
       if (movingVisually) {
         peer.walkAnim += dt * 8.5;
@@ -435,13 +486,15 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       isWalking: Boolean(localState.isWalking),
       characterId: store.state.characterId,
       rodId: store.getEquippedRod().id,
+      petId: store.state.equippedPetId || null,
+      bobberId: store.state.equippedBobberId || 'classic',
       fishingPhase: localState.fishingPhase,
       bobberX: Math.round(localState.bobberX || 0),
       bobberY: Math.round(localState.bobberY || 0),
       heldFish,
     };
     const heldKey = heldFish ? `${heldFish.speciesId}:${heldFish.kg}` : 'none';
-    const key = `${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
+    const key = `${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.petId || ''}|${payload.bobberId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
     if (key === lastSentKey && now - lastSendTs < 3000) return;
 
     lastSentKey = key;
@@ -449,13 +502,46 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     socket.send(JSON.stringify(payload));
   }
 
-  function notifyHeldFishChanged() {
+  function notifyCosmeticsChanged() {
     lastSentKey = '';
     if (connected && socket) {
       const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1, isWalking: false, fishingPhase: 'idle' };
       sendLocalState(local);
     } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
       runHttpSyncOnce();
+    }
+  }
+
+  function startRoomParty(durationSec = 180) {
+    const nowMs = Date.now();
+    const baseMs = Math.max(nowMs, roomParty.until || 0);
+    const localUntil = baseMs + durationSec * 1000;
+    applyPartyState({ active: true, host: localPlayerName || store.state.playerName || 'Kamu', until: localUntil });
+
+    pushChatMessage({
+      id: `local_party_${nowMs}`,
+      playerId: 'system_party',
+      name: '★ EVENT',
+      text: `${localPlayerName} traktir PESTA HOKI 2x (${Math.round(durationSec / 60)} mnt)!`,
+      at: nowMs,
+      isMe: false,
+    }, false);
+
+    if (connected && socket) {
+      socket.send(JSON.stringify({ type: 'start_party', durationSec }));
+    } else if (CONFIG.SERVER_HTTP_URL && localPlayerId) {
+      platform.httpRequest({
+        url: `${CONFIG.SERVER_HTTP_URL}/api/party`,
+        method: 'POST',
+        data: {
+          room: currentRoom,
+          playerId: localPlayerId,
+          name: localPlayerName,
+          durationSec,
+        },
+      }).then((res) => {
+        if (res && res.party) applyPartyState(res.party);
+      }).catch(() => {});
     }
   }
 
@@ -555,18 +641,19 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       method: 'GET',
     }).then((res) => {
       if (res && res.ok && Array.isArray(res.rows)) {
-        liveGlobalRows = res.rows.map((r) => ({
-          id: r.id,
-          name: r.id === localPlayerId ? `${r.name} (Kamu)` : r.name,
-          points: r.points,
-          rod: r.rod || 'Pancing Bambu',
-          avatarColor: r.characterId === 'girl' ? '#f43f5e' : '#38bdf8',
-          isMe: r.id === localPlayerId,
-        }));
+        liveGlobalRows = res.rows.map((r) => {
+          const skin = CHARACTER_SKINS.find((s) => s.id === r.characterId) || CHARACTER_SKINS[0];
+          return {
+            id: r.id,
+            name: r.id === localPlayerId ? `${r.name} (Kamu)` : r.name,
+            points: r.points,
+            rod: r.rod || 'Pancing Bambu',
+            avatarColor: skin.accent,
+            isMe: r.id === localPlayerId,
+          };
+        });
       }
-    }).catch(() => {
-      // Keep local fallback when offline
-    }).finally(() => {
+    }).catch(() => {}).finally(() => {
       isFetchingLeaderboard = false;
     });
   }
@@ -588,6 +675,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         name: localPlayerName,
         characterId: store.state.characterId,
         rodId: rod.id,
+        petId: store.state.equippedPetId || null,
+        bobberId: store.state.equippedBobberId || 'classic',
         x: Math.round(local.x || 895),
         facing: local.facing || 1,
         heldFish: getSerializedHeldFish(),
@@ -600,8 +689,11 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   return {
     init,
     update,
+    switchRoom,
     sendLocalState,
-    notifyHeldFishChanged,
+    notifyHeldFishChanged: notifyCosmeticsChanged,
+    notifyCosmeticsChanged,
+    startRoomParty,
     sendChat,
     setChatOpen,
     sendCatch,
@@ -612,6 +704,10 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     getChatMessages() { return chatMessages; },
     getUnreadChatCount() { return unreadChatCount; },
     getLocalChatBubble() { return localChatBubble; },
+    getRoomParty() {
+      const remainingSec = Math.max(0, Math.ceil((roomParty.until - Date.now()) / 1000));
+      return { active: remainingSec > 0, host: roomParty.host, remainingSec };
+    },
     getStatus() {
       return {
         connected,

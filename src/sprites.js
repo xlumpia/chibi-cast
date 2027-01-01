@@ -1,9 +1,10 @@
 /**
  * Real Pixel-Art PNG Sprite Sheet Bank + Fallback Pixel Icons
- * Loads all transparent PNG sheets via platform.createImage() (TTMinis.game.createImage in TikTok, Image in browser).
+ * Supports 6 character skins, 4 companion pets, 32 fish/trash/secret species across 3 sheets,
+ * 2 distinct island terrains & skies, buildings, rods, and dock props.
  */
 
-import { FISH_SPECIES, RODS } from './data.js';
+import { FISH_SPECIES, RODS, PETS } from './data.js';
 
 const ICON_GRIDS = {
   coin: [
@@ -88,7 +89,7 @@ const ICON_GRIDS = {
   ],
 };
 
-// Map species id -> { sheet: 'fish' | 'fishExtra', index: 0..11 }
+// Map species id -> { sheet: 'fish' | 'fishExtra' | 'fishIsland2', index }
 const FISH_ATLAS_MAP = {};
 FISH_SPECIES.forEach((sp, idx) => {
   FISH_ATLAS_MAP[sp.id] = {
@@ -97,13 +98,27 @@ FISH_SPECIES.forEach((sp, idx) => {
   };
 });
 
-// Map rod id -> index (0..4) in assets/rods_sheet.png (5 cols x 1 row)
+// Map rod id -> index (0..4) in assets/rods_sheet.png
 const ROD_INDEX_MAP = {};
 RODS.forEach((r, idx) => {
   ROD_INDEX_MAP[r.id] = idx;
 });
 
-// Map NPC key -> (col, row) in assets/npcs_sheet.png (2x2)
+// Map pet id -> index (0..3) in assets/pets_sheet.png
+const PET_INDEX_MAP = {};
+PETS.forEach((p, idx) => {
+  PET_INDEX_MAP[p.id] = Number.isInteger(p.index) ? p.index : idx;
+});
+
+// Map character skin id -> image sheet key
+const SKIN_SHEET_MAP = {
+  boy: 'playerBoy',
+  girl: 'playerGirl',
+  pirate: 'playerPirate',
+  dino: 'playerDino',
+  sultan: 'playerSultan',
+};
+
 const NPC_CELLS = {
   pak_tono: { col: 0, row: 0 },
   bu_sari:  { col: 1, row: 0 },
@@ -111,7 +126,6 @@ const NPC_CELLS = {
   raka:     { col: 1, row: 1 },
 };
 
-// Map Building/Prop key -> (col, row) in assets/buildings_sheet.png (2x2)
 const BUILDING_CELLS = {
   rod_shop:   { col: 0, row: 0 },
   fish_shop:  { col: 1, row: 0 },
@@ -119,14 +133,12 @@ const BUILDING_CELLS = {
   palm:       { col: 1, row: 1 },
 };
 
-// Map Dock Prop key -> index in assets/dock_props.png (3x1)
 const DOCK_PROP_INDEX = {
   boat:     0,
   barrel:   1,
   signpost: 2,
 };
 
-// Player animation frames in assets/player_sheet.png (4 cols x 2 rows)
 export const PLAYER_FRAMES = {
   IDLE_1: 0,
   IDLE_2: 1,
@@ -143,17 +155,24 @@ export function createSpriteBank(platform) {
   const fishSilCache = new Map();
 
   const images = {
-    playerBoy:  { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    playerGirl: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    npcs:       { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
-    buildings:  { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
-    fish:       { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
-    fishExtra:  { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
-    rods:       { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
-    dockProps:  { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
-    island:     { img: null, ready: false },
-    pier:       { img: null, ready: false },
-    sky:        { img: null, ready: false },
+    playerBoy:    { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerGirl:   { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerPirate: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerDino:   { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerSultan: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    pets:         { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
+    npcs:         { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
+    buildings:    { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
+    fish:         { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
+    fishExtra:    { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
+    fishIsland2:  { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 72 },
+    rods:         { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
+    dockProps:    { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
+    island:       { img: null, ready: false },
+    island2:      { img: null, ready: false },
+    pier:         { img: null, ready: false },
+    sky:          { img: null, ready: false },
+    sky2:         { img: null, ready: false },
   };
 
   function loadSheet(key, src) {
@@ -168,17 +187,24 @@ export function createSpriteBank(platform) {
     img.src = src;
   }
 
-  loadSheet('playerBoy',  './assets/player_sheet.png');
-  loadSheet('playerGirl', './assets/player_female_sheet.png');
-  loadSheet('npcs',       './assets/npcs_sheet.png');
-  loadSheet('buildings',  './assets/buildings_sheet.png');
-  loadSheet('fish',       './assets/fish_sheet.png');
-  loadSheet('fishExtra',  './assets/fish_extra_sheet.png');
-  loadSheet('rods',       './assets/rods_sheet.png');
-  loadSheet('dockProps',  './assets/dock_props.png');
-  loadSheet('island',     './assets/island_terrain.png');
-  loadSheet('pier',       './assets/pier_deck.png');
-  loadSheet('sky',        './assets/sky_bg.png');
+  loadSheet('playerBoy',    './assets/player_sheet.png');
+  loadSheet('playerGirl',   './assets/player_female_sheet.png');
+  loadSheet('playerPirate', './assets/player_pirate_sheet.png');
+  loadSheet('playerDino',   './assets/player_dino_sheet.png');
+  loadSheet('playerSultan', './assets/player_sultan_sheet.png');
+  loadSheet('pets',         './assets/pets_sheet.png');
+  loadSheet('npcs',         './assets/npcs_sheet.png');
+  loadSheet('buildings',    './assets/buildings_sheet.png');
+  loadSheet('fish',         './assets/fish_sheet.png');
+  loadSheet('fishExtra',    './assets/fish_extra_sheet.png');
+  loadSheet('fishIsland2',  './assets/fish_island2_sheet.png');
+  loadSheet('rods',         './assets/rods_sheet.png');
+  loadSheet('dockProps',    './assets/dock_props.png');
+  loadSheet('island',       './assets/island_terrain.png');
+  loadSheet('island2',      './assets/island2_terrain.png');
+  loadSheet('pier',         './assets/pier_deck.png');
+  loadSheet('sky',          './assets/sky_bg.png');
+  loadSheet('sky2',         './assets/sky_bg_2.png');
 
   function getIconSprite(name, primary = '#fbbf24') {
     const key = `icon:${name}:${primary}`;
@@ -236,7 +262,8 @@ export function createSpriteBank(platform) {
   }
 
   function drawPlayer(ctx, frameIndex, centerX, footY, size = 76, flipX = false, charId = 'boy') {
-    const sheet = charId === 'girl' && images.playerGirl.ready ? images.playerGirl : images.playerBoy;
+    const sheetKey = SKIN_SHEET_MAP[charId] || 'playerBoy';
+    const sheet = images[sheetKey] && images[sheetKey].ready ? images[sheetKey] : images.playerBoy;
     const col = frameIndex % sheet.cols;
     const row = Math.floor(frameIndex / sheet.cols);
     const dx = centerX - size / 2;
@@ -246,6 +273,14 @@ export function createSpriteBank(platform) {
       ctx.fillStyle = charId === 'girl' ? '#f43f5e' : '#2563eb';
       ctx.fillRect(Math.round(centerX - 16), Math.round(footY - 42), 32, 42);
     }
+  }
+
+  function drawPet(ctx, petId, centerX, footY, size = 44, flipX = false) {
+    const col = PET_INDEX_MAP[petId];
+    if (col === undefined) return false;
+    const dx = centerX - size / 2;
+    const dy = footY - size;
+    return drawAtlasCell(ctx, images.pets, col, 0, dx, dy, size, size, flipX);
   }
 
   function drawNPC(ctx, npcKey, centerX, footY, size = 84, flipX = false) {
@@ -282,10 +317,6 @@ export function createSpriteBank(platform) {
     return drawAtlasCell(ctx, images.dockProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
   }
 
-  /**
-   * Draws a real PNG fishing rod anchored at the character's hand (handle at bottom-left of sprite),
-   * and returns the exact rotated rod tip coordinates { tipX, tipY } for attaching the fishing line!
-   */
   function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0) {
     const col = ROD_INDEX_MAP[rodId] ?? 0;
     const pivotU = 0.16 * size;
@@ -336,11 +367,12 @@ export function createSpriteBank(platform) {
     return drawAtlasCell(ctx, images.rods, col, 0, centerX - size / 2, centerY - size / 2, size, size, false);
   }
 
-  function drawIslandTerrain(ctx, leftX, topY, drawW, drawH) {
-    if (!images.island.ready || !images.island.img) return false;
+  function drawIslandTerrain(ctx, leftX, topY, drawW, drawH, islandId = 'chibi') {
+    const target = islandId === 'rawa' && images.island2.ready ? images.island2 : images.island;
+    if (!target.ready || !target.img) return false;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(images.island.img, Math.round(leftX), Math.round(topY), Math.round(drawW), Math.round(drawH));
+    ctx.drawImage(target.img, Math.round(leftX), Math.round(topY), Math.round(drawW), Math.round(drawH));
     ctx.restore();
     return true;
   }
@@ -409,9 +441,10 @@ export function createSpriteBank(platform) {
     }
   }
 
-  function drawSkyBackdrop(ctx, width, horizonY, camX, worldWidth) {
-    if (!images.sky.ready || !images.sky.img) return false;
-    const img = images.sky.img;
+  function drawSkyBackdrop(ctx, width, horizonY, camX, worldWidth, islandId = 'chibi') {
+    const target = islandId === 'rawa' && images.sky2.ready ? images.sky2 : images.sky;
+    if (!target.ready || !target.img) return false;
+    const img = target.img;
     const destH = Math.ceil(horizonY / 0.79);
     const aspect = img.width / img.height;
     const destW = Math.max(width + 120, Math.round(destH * aspect));
@@ -431,6 +464,7 @@ export function createSpriteBank(platform) {
     getIconSprite,
     drawPixelSprite,
     drawPlayer,
+    drawPet,
     drawNPC,
     drawBuilding,
     drawDockProp,

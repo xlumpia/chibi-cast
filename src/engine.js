@@ -4,7 +4,19 @@
  * Pure Canvas 2D rendering (zero DOM/HTML UI) for seamless TikTok Mini Games compatibility.
  */
 
-import { WORLD, RODS, FISH_SPECIES, RARITIES, HANGOUT_PEERS, QUICK_CHATS } from './data.js';
+import {
+  WORLD,
+  RODS,
+  ISLANDS,
+  CHARACTER_SKINS,
+  PETS,
+  BOBBERS,
+  PARTY_EVENT,
+  FISH_SPECIES,
+  RARITIES,
+  HANGOUT_PEERS,
+  QUICK_CHATS,
+} from './data.js';
 import { createSpriteBank, PLAYER_FRAMES } from './sprites.js';
 import { createGameState } from './state.js';
 import { createNetworkManager } from './network.js';
@@ -40,10 +52,12 @@ export function createGameEngine(platform) {
   let pendingCharId = store.state.characterId || 'boy';
   let pendingName = '';
   let leaderboardTab = 'friends';
+  let shopTab = 'rods'; // 'rods' | 'skins' | 'pets' | 'event'
   let modalScroll = 0;
   let modalMaxScroll = 0;
   let chatPanelOpen = false;
   let chatPanelRect = null;
+  let localPetX = WORLD.defaultPlayerX - 44;
 
   // Daytime Lighting & Shadow Configuration (permanent sunny coastal daytime)
   const lightState = {
@@ -78,7 +92,7 @@ export function createGameEngine(platform) {
 
   let buttons = [];
   let moveRects = { left: null, right: null };
-  let worldHotspots = { rodShop: null, fishShop: null };
+  let worldHotspots = { rodShop: null, fishShop: null, boat: null };
 
   // Fishing state machine: 'idle' | 'casting' | 'waiting' | 'bite' | 'reeling'
   const fishing = {
@@ -137,6 +151,13 @@ export function createGameEngine(platform) {
     { x: 930, yRatio: 0.72, dir: -1, speed: 20, size: 14 },
     { x: 380, yRatio: 0.80, dir: 1, speed: 14, size: 15 },
   ];
+  const partyStars = Array.from({ length: 24 }, (_, i) => ({
+    x: (i * 53) % 420,
+    y: (i * 37) % 340,
+    speed: 22 + (i % 5) * 9,
+    phase: i * 0.7,
+    color: i % 3 === 0 ? '#fde047' : i % 3 === 1 ? '#38bdf8' : '#f472b6',
+  }));
   const seaBubbles = Array.from({ length: 12 }, (_, i) => ({
     x: 80 + i * 86,
     yOff: Math.random(),
@@ -281,7 +302,8 @@ export function createGameEngine(platform) {
   function triggerHook() {
     if (fishing.phase !== 'bite') return;
     const rod = store.getEquippedRod();
-    const caught = store.rollFish();
+    const party = net.getRoomParty();
+    const caught = store.rollFish({ luckPartyActive: party.active });
     const rarity = RARITIES[caught.species.rarity];
 
     fishing.hooked = caught;
@@ -390,6 +412,10 @@ export function createGameEngine(platform) {
       player.isWalking = false;
     }
 
+    // 1b. Companion Pet Smooth Follow
+    const desiredPetX = clamp(player.x - player.facing * 44, WORLD.minX - 24, WORLD.maxX + 24);
+    localPetX = lerp(localPetX, desiredPetX, Math.min(1, dt * 5.2));
+
     // 2. Smooth Horizontal Camera
     const maxCamX = Math.max(0, WORLD.width - width);
     const desiredCamX = clamp(player.x - width * 0.5, 0, maxCamX);
@@ -413,6 +439,15 @@ export function createGameEngine(platform) {
     for (const b of seaBubbles) {
       b.yOff -= b.speed * dt;
       if (b.yOff < 0) b.yOff = 1;
+    }
+    if (net.getRoomParty().active) {
+      for (const st of partyStars) {
+        st.y += st.speed * dt;
+        if (st.y > height * 0.56) {
+          st.y = -8;
+          st.x = Math.random() * Math.max(360, width);
+        }
+      }
     }
 
     // 4. Hangout Peers catching fish & Live Multiplayer Sync
@@ -450,7 +485,8 @@ export function createGameEngine(platform) {
       if (t >= 1) {
         fishing.phase = 'waiting';
         fishing.timer = 0;
-        spawnSplash(fishing.targetX, fishing.targetY, 10);
+        const bobber = store.getEquippedBobber();
+        spawnSplash(fishing.targetX, fishing.targetY, 10, bobber.splashColor || '#e0f2fe');
         spawnRipple(fishing.targetX, fishing.targetY, 32);
       }
     } else if (fishing.phase === 'waiting') {
@@ -897,6 +933,86 @@ export function createGameEngine(platform) {
     ctx.restore();
   }
 
+  function drawBobberSprite(bx, by, bobberId = 'classic') {
+    const id = bobberId || 'classic';
+    if (id === 'duck') {
+      // Cute floating yellow pixel duck bobber!
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx - 7, by - 7, 14, 12);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx - 5, by - 5, 10, 8);
+      ctx.fillRect(bx - 3, by - 8, 6, 4);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(bx + 3, by - 6, 4, 3);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx + 1, by - 7, 2, 2);
+      return;
+    }
+    if (id === 'sakura') {
+      // Floating pink sakura blossom bobber!
+      ctx.fillStyle = '#9d174d';
+      ctx.fillRect(bx - 7, by - 7, 14, 14);
+      ctx.fillStyle = '#f9a8d4';
+      ctx.fillRect(bx - 5, by - 5, 10, 10);
+      ctx.fillStyle = '#f472b6';
+      ctx.fillRect(bx - 6, by - 2, 12, 4);
+      ctx.fillRect(bx - 2, by - 6, 4, 12);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(bx - 2, by - 2, 4, 4);
+      return;
+    }
+    if (id === 'star') {
+      // Glowing neon star bobber!
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillRect(bx - 7, by - 7, 14, 14);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(bx - 6, by - 2, 12, 4);
+      ctx.fillRect(bx - 2, by - 6, 4, 12);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(bx - 3, by - 3, 6, 6);
+      return;
+    }
+    if (id === 'rainbow') {
+      // Cycling prismatic rainbow bobber!
+      const colors = ['#f43f5e', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#c084fc'];
+      const idx = Math.floor(time * 7) % colors.length;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx - 7, by - 8, 14, 15);
+      ctx.fillStyle = colors[idx];
+      ctx.fillRect(bx - 5, by - 6, 10, 4);
+      ctx.fillStyle = colors[(idx + 2) % colors.length];
+      ctx.fillRect(bx - 5, by - 2, 10, 4);
+      ctx.fillStyle = colors[(idx + 4) % colors.length];
+      ctx.fillRect(bx - 5, by + 2, 10, 3);
+      return;
+    }
+    // Classic red/white bobber
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(bx - 6, by - 7, 12, 13);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(bx - 4, by - 5, 8, 5);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(bx - 4, by, 8, 4);
+  }
+
+  function drawCompanionPet(petId, worldX, pierY, ownerMoving, facing, phaseOffset = 0) {
+    if (!petId) return;
+    const pet = PETS.find((p) => p.id === petId);
+    if (!pet) return;
+    const px = Math.round(worldX - camX);
+    const { width } = platform.getSize();
+    if (px < -60 || px > width + 60) return;
+
+    const floatY = pet.floaty
+      ? Math.round(-12 + Math.sin(time * 3.8 + phaseOffset) * 5)
+      : ownerMoving
+        ? -Math.abs(Math.round(Math.sin(time * 12 + phaseOffset) * 4))
+        : Math.round(Math.sin(time * 3.0 + phaseOffset) * 1.2);
+    const footY = pierY + 11;
+    drawSoftShadow(px, pierY + 9, pet.floaty ? 12 : 14, 4, pet.floaty ? 0.65 : 0.9, 0.6);
+    sprites.drawPet(ctx, pet.id, px, footY + floatY, 44, facing < 0);
+  }
+
   function getPlayerFrame() {
     if (activeModal === 'catch' || player.happyTimer > 0) {
       return PLAYER_FRAMES.HAPPY;
@@ -982,16 +1098,35 @@ export function createGameEngine(platform) {
     stringLightBulbs = [];
     const { horizonY, pierY } = getLayoutMetrics(height);
     const islandGroundY = pierY;
+    const island = store.getCurrentIsland();
+    const party = net.getRoomParty();
 
-    // 1. REAL PIXEL-ART COASTAL SKY & DISTANT ISLANDS PNG!
-    const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width);
+    // 1. REAL PIXEL-ART COASTAL SKY & DISTANT ISLANDS PNG (Per-Island Backdrop!)
+    const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width, island.id);
     if (!drewSky) {
-      const skyBands = ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
+      const skyBands = island.id === 'rawa'
+        ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
+        : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
       const bandH = Math.ceil(horizonY / skyBands.length);
       skyBands.forEach((col, i) => {
         ctx.fillStyle = col;
         ctx.fillRect(0, i * bandH, width, bandH + 1);
       });
+    }
+
+    // Room Luck Party Twinkling Falling Stars across the sky!
+    if (party.active) {
+      for (const st of partyStars) {
+        const twinkle = 0.55 + 0.45 * Math.sin(time * 8 + st.phase);
+        ctx.save();
+        ctx.globalAlpha = twinkle;
+        ctx.fillStyle = st.color;
+        const sx = Math.round(st.x % width);
+        const sy = Math.round(st.y);
+        ctx.fillRect(sx, sy - 3, 2, 6);
+        ctx.fillRect(sx - 3, sy, 6, 2);
+        ctx.restore();
+      }
     }
 
     // Animated Gliding Pixel Seagulls over the sky
@@ -1006,9 +1141,9 @@ export function createGameEngine(platform) {
       ctx.fillRect(gx + 4, wingUp ? gy - 3 : gy + 1, 5, 2);
     }
 
-    // 2. DEEP RICH PIXEL OCEAN (blends seamlessly right from the sky PNG horizon!)
+    // 2. DEEP RICH PIXEL OCEAN / CRYSTAL LAGOON (Per-Island Palette!)
     const waterH = height - horizonY;
-    const waterBands = ['rgba(2, 132, 199, 0.72)', '#0369a1', '#075985', '#0c4a6e', '#082f49'];
+    const waterBands = island.waterBands || ['rgba(2, 132, 199, 0.72)', '#0369a1', '#075985', '#0c4a6e', '#082f49'];
     const wBandH = Math.ceil(waterH / waterBands.length);
     waterBands.forEach((col, i) => {
       ctx.fillStyle = col;
@@ -1016,7 +1151,7 @@ export function createGameEngine(platform) {
     });
 
     // Shimmering ocean waves
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.34)';
+    ctx.fillStyle = island.waveColor || 'rgba(186, 230, 253, 0.34)';
     for (let row = 0; row < 9; row++) {
       const wy = horizonY + 12 + row * Math.floor(waterH / 9);
       const drift = Math.sin(time * 2 + row * 1.1) * 12;
@@ -1069,7 +1204,7 @@ export function createGameEngine(platform) {
     ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
     ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
 
-    const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH);
+    const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH, island.id);
     if (!drewIsland) {
       ctx.fillStyle = '#15803d';
       ctx.fillRect(Math.round(-camX), islandGroundY - 82, WORLD.islandEndX, 82);
@@ -1149,9 +1284,10 @@ export function createGameEngine(platform) {
     ctx.fillStyle = pierShade;
     ctx.fillRect(Math.round(pierDrawX + 4), pierY + 18, Math.round(pierDrawW - 8), 74);
 
-    // REAL PNG Wooden Rowboat gently bobbing beside the pier + water hull shadow
+    // REAL PNG Wooden Rowboat gently bobbing beside the pier + clickable Island Travel Hotspot!
     const boatX = Math.round(WORLD.pierStartX + 172 - camX);
     const boatBob = Math.round(Math.sin(time * 2.1) * 3.5);
+    worldHotspots.boat = { x: boatX - 58, y: pierY + 28 + boatBob, w: 116, h: 92 };
     drawSoftShadow(boatX, pierY + 108 + boatBob, 48, 9, 0.9, 0.6);
     const drewBoat = sprites.drawDockProp(ctx, 'boat', boatX, pierY + 116 + boatBob, 118);
     if (!drewBoat) {
@@ -1159,6 +1295,15 @@ export function createGameEngine(platform) {
     } else {
       ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
       ctx.fillRect(boatX - 44, pierY + 106 + boatBob, 88, 3);
+    }
+    if (boatX > -60 && boatX < width + 60) {
+      const tagTxt = island.id === 'rawa' ? '⛵ KE PULAU CHIBI' : '⛵ PINDAH PULAU';
+      drawPixelBox(boatX - 54, pierY + 116 + boatBob, 108, 17, 'rgba(15, 23, 42, 0.86)', '#2dd4bf');
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#5eead4';
+      ctx.fillText(tagTxt, boatX, pierY + 125 + boatBob);
     }
 
     // REAL PNG Pier Deck (wooden planks, rope railing, mossy pilings, warm left lantern)
@@ -1255,6 +1400,9 @@ export function createGameEngine(platform) {
 
       const rpFootY = pierY + 12;
       const rpSize = 78;
+      if (rp.petId) {
+        drawCompanionPet(rp.petId, rp.petX ?? (rp.displayX - rp.facing * 42), pierY, isRpMoving, rp.facing, rp.phaseOffset);
+      }
       drawSoftShadow(rx, pierY + 9, 22, 6, 1.0, 0.72);
       sprites.drawPlayer(ctx, rpFrame, rx, rpFootY + rpBob, rpSize, rp.facing < 0, rp.characterId);
 
@@ -1278,10 +1426,7 @@ export function createGameEngine(platform) {
           ctx.moveTo(rpRod.tipX, rpRod.tipY);
           ctx.quadraticCurveTo((rpRod.tipX + rbx) * 0.5, Math.max(rpRod.tipY, rby) - 18, rbx, rby);
           ctx.stroke();
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(rbx - 4, rby - 4, 8, 5);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(rbx - 4, rby + 1, 8, 3);
+          drawBobberSprite(rbx, rby, rp.bobberId || 'classic');
         }
       }
 
@@ -1331,6 +1476,11 @@ export function createGameEngine(platform) {
 
     const pSize = 78;
     const footY = pierY + 12;
+
+    // Companion Pet walking/floating right beside local player!
+    if (store.state.equippedPetId) {
+      drawCompanionPet(store.state.equippedPetId, localPetX, pierY, player.isWalking, player.facing, 0);
+    }
 
     // Dynamic contact shadow shrinks smoothly when jumping / bouncing!
     const jumpFactor = clamp(1 - Math.abs(Math.min(0, idleBob)) * 0.05, 0.62, 1.0);
@@ -1411,12 +1561,7 @@ export function createGameEngine(platform) {
       ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
       ctx.stroke();
 
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(bx - 6, by - 7, 12, 13);
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(bx - 4, by - 5, 8, 5);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(bx - 4, by, 8, 4);
+      drawBobberSprite(bx, by, store.state.equippedBobberId || 'classic');
 
       if (fishing.phase === 'bite') {
         const pulse = 1 + Math.sin(time * 24) * 0.14;
@@ -1477,17 +1622,16 @@ export function createGameEngine(platform) {
     drawPixelBox(rightX, topY, rightW, 50, 'rgba(15, 23, 42, 0.86)', '#334155');
 
     const netStatus = net.getStatus();
+    const curIsland = store.getCurrentIsland();
     ctx.fillStyle = netStatus.connected ? '#4ade80' : '#fbbf24';
     ctx.fillRect(rightX + 10, topY + 10, 7, 7);
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
     const zoneLabel = isAtRodShop()
       ? 'Toko Joran'
       : isAtFishShop()
         ? 'Pasar Ikan'
-        : isOnPier()
-          ? (netStatus.connected ? `Online (${netStatus.onlineCount})` : 'Dermaga (Lokal)')
-          : 'Pulau Chibi';
+        : `${curIsland.shortName} (${netStatus.onlineCount})`;
     ctx.fillText(zoneLabel, rightX + 22, topY + 14);
 
     ctx.fillStyle = rod.tipColor;
@@ -1566,6 +1710,22 @@ export function createGameEngine(platform) {
         if (!platform.sfx.muted) platform.sfx.playClick();
       },
     });
+
+    // Live Room Luck Party Countdown Banner!
+    const party = net.getRoomParty();
+    if (party.active && !chatPanelOpen && !activeModal) {
+      const mm = Math.floor(party.remainingSec / 60);
+      const ss = String(party.remainingSec % 60).padStart(2, '0');
+      const bw = Math.min(316, width - 24);
+      const bx = Math.round((width - bw) / 2);
+      const by = barY + 28;
+      drawPixelBox(bx, by, bw, 22, 'rgba(88, 28, 135, 0.90)', '#fde047');
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`★ PESTA HOKI 2x (${party.host}) • ${mm}:${ss} ★`, width / 2, by + 11);
+    }
   }
 
   function drawRoomChatPanel(width, height) {
@@ -2188,7 +2348,8 @@ export function createGameEngine(platform) {
     const listY = contentY + 78;
     const listH = contentH - 82;
     const rowH = 74;
-    const items = store.state.bucket;
+    // Favorited fish are ALWAYS pinned at the VERY TOP so players can grab & show them off without scrolling!
+    const items = store.getSortedBucket();
     modalMaxScroll = Math.max(0, items.length * (rowH + 8) - listH);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
@@ -2306,36 +2467,319 @@ export function createGameEngine(platform) {
 
   function drawShopModal(width, height) {
     const atShop = isAtRodShop();
-    const title = atShop ? 'TOKO JORAN — PAK TONO' : 'KATALOG PANCING';
-    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, title, '#fb923c');
+    const tabTitle = shopTab === 'rods'
+      ? (atShop ? 'TOKO JORAN — PAK TONO' : 'TOKO • JORAN')
+      : shopTab === 'skins'
+        ? 'TOKO • SKIN KARAKTER'
+        : shopTab === 'pets'
+          ? 'TOKO • PET & PELAMPUNG'
+          : 'TOKO • PULAU & EVENT';
+    const tabAccent = shopTab === 'rods' ? '#fb923c' : shopTab === 'skins' ? '#fb7185' : shopTab === 'pets' ? '#38bdf8' : '#2dd4bf';
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, tabTitle, tabAccent);
 
-    let listTop = contentY;
-    let listH = contentH;
-
-    if (!atShop) {
-      drawPixelBox(mx + 12, contentY, mw - 24, 42, '#1e293b', '#fb923c');
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#fed7aa';
-      ctx.font = `bold 10px ${FONT_FAMILY}`;
-      ctx.fillText('Jalan ke Toko Joran untuk membeli!', mx + 22, contentY + 21);
-
-      drawPixelButton('walk_to_rod_shop', mx + mw - 122, contentY + 6, 102, 30, 'KE TOKO ◀', {
-        fill: '#ea580c',
-        highlight: '#fb923c',
-        fontSize: 11,
+    // 4-Tab Shop Navigation Bar
+    const tabs = [
+      { id: 'rods',  label: 'JORAN', col: '#ea580c', hi: '#fb923c' },
+      { id: 'skins', label: 'SKIN',  col: '#e11d48', hi: '#fb7185' },
+      { id: 'pets',  label: 'PET',   col: '#0284c7', hi: '#38bdf8' },
+      { id: 'event', label: 'PULAU', col: '#0d9488', hi: '#2dd4bf' },
+    ];
+    const tGap = 6;
+    const tW = Math.floor((mw - 24 - tGap * (tabs.length - 1)) / tabs.length);
+    tabs.forEach((t, i) => {
+      const tx = mx + 12 + i * (tW + tGap);
+      const active = shopTab === t.id;
+      drawPixelButton(`shoptab_${t.id}`, tx, contentY, tW, 28, t.label, {
+        fill: active ? t.col : '#1e293b',
+        highlight: active ? t.hi : '#334155',
+        fontSize: 10,
         onClick: () => {
           platform.sfx.playClick();
-          activeModal = null;
-          walkTo(WORLD.rodShopX, 'shop');
+          shopTab = t.id;
+          modalScroll = 0;
         },
       });
-      listTop = contentY + 50;
-      listH = contentH - 50;
+    });
+
+    let listTop = contentY + 36;
+    let listH = contentH - 36;
+
+    // --- TAB 1: RODS ---
+    if (shopTab === 'rods') {
+      if (!atShop) {
+        drawPixelBox(mx + 12, listTop, mw - 24, 38, '#1e293b', '#fb923c');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fed7aa';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText('Jalan ke Toko Joran untuk membeli!', mx + 20, listTop + 19);
+
+        drawPixelButton('walk_to_rod_shop', mx + mw - 114, listTop + 5, 94, 28, 'KE TOKO ◀', {
+          fill: '#ea580c',
+          highlight: '#fb923c',
+          fontSize: 10,
+          onClick: () => {
+            platform.sfx.playClick();
+            activeModal = null;
+            walkTo(WORLD.rodShopX, 'shop');
+          },
+        });
+        listTop += 46;
+        listH -= 46;
+      }
+
+      const rowH = 82;
+      modalMaxScroll = Math.max(0, RODS.length * (rowH + 10) - listH);
+      modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 8, listTop, mw - 16, listH);
+      ctx.clip();
+
+      RODS.forEach((rod, idx) => {
+        const ry = listTop + idx * (rowH + 10) - modalScroll;
+        if (ry + rowH < listTop || ry > listTop + listH) return;
+
+        const owned = store.state.ownedRodIds.includes(rod.id);
+        const equipped = store.state.equippedRodId === rod.id;
+        const canAfford = store.state.coins >= rod.price;
+
+        drawPixelBox(mx + 12, ry, mw - 24, rowH, equipped ? '#172554' : '#1e293b', equipped ? '#38bdf8' : '#334155');
+        drawPixelBox(mx + 18, ry + 13, 52, 56, '#0f172a', rod.tipColor);
+        sprites.drawRodIcon(ctx, rod.id, mx + 44, ry + 41, 48);
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 12px ${FONT_FAMILY}`;
+        ctx.fillText(`Tier ${rod.tier} • ${rod.name}`, mx + 78, ry + 20);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillText(rod.desc, mx + 78, ry + 40);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText(`Luck x${rod.luck}  •  Speed x${rod.biteSpeed}`, mx + 78, ry + 60);
+
+        if (ry >= listTop - 12 && ry + rowH <= listTop + listH + 12) {
+          let label = `${formatNum(rod.price)} K`;
+          let fill = canAfford && atShop ? '#16a34a' : '#475569';
+          let highlight = canAfford && atShop ? '#4ade80' : '#64748b';
+          if (equipped) { label = 'DIPAKAI'; fill = '#0284c7'; highlight = '#38bdf8'; }
+          else if (owned) { label = 'PAKAI'; fill = '#2563eb'; highlight = '#60a5fa'; }
+          else if (!atShop) { fill = '#9a3412'; highlight = '#ea580c'; }
+
+          drawPixelButton(`rod_${rod.id}`, mx + mw - 98, ry + 22, 78, 36, label, {
+            fill, highlight, fontSize: 11,
+            onClick: () => {
+              if (!owned && !atShop) {
+                platform.sfx.playClick();
+                activeModal = null;
+                walkTo(WORLD.rodShopX, 'shop');
+                return;
+              }
+              const res = store.buyOrEquipRod(rod.id);
+              if (res.ok) {
+                net.notifyCosmeticsChanged();
+                platform.sfx.playCoin();
+                addFloatText(width / 2, height * 0.25, res.action === 'bought' ? `BELI ${rod.name}!` : `PAKAI ${rod.name}`, '#7dd3fc');
+              } else {
+                platform.sfx.playFail();
+                addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+              }
+            },
+          });
+        }
+      });
+      ctx.restore();
+      return;
     }
 
-    const rowH = 82;
-    modalMaxScroll = Math.max(0, RODS.length * (rowH + 10) - listH);
+    // --- TAB 2: CHARACTER SKINS ---
+    if (shopTab === 'skins') {
+      const rowH = 84;
+      modalMaxScroll = Math.max(0, CHARACTER_SKINS.length * (rowH + 10) - listH);
+      modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 8, listTop, mw - 16, listH);
+      ctx.clip();
+
+      const previewFrame = (time % 3.0) > 2.65 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
+      CHARACTER_SKINS.forEach((skin, idx) => {
+        const ry = listTop + idx * (rowH + 10) - modalScroll;
+        if (ry + rowH < listTop || ry > listTop + listH) return;
+
+        const owned = store.state.ownedSkins.includes(skin.id);
+        const equipped = store.state.characterId === skin.id;
+        const canAfford = store.state.coins >= skin.price;
+
+        drawPixelBox(mx + 12, ry, mw - 24, rowH, equipped ? skin.bg : '#1e293b', equipped ? skin.accent : '#334155');
+        drawPixelBox(mx + 18, ry + 10, 56, 64, '#0f172a', skin.accent);
+        sprites.drawPlayer(ctx, equipped ? PLAYER_FRAMES.HAPPY : previewFrame, mx + 46, ry + 70, 60, false, skin.id);
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 12px ${FONT_FAMILY}`;
+        ctx.fillText(skin.name, mx + 82, ry + 26);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillText(skin.sub, mx + 82, ry + 46);
+        ctx.fillStyle = owned ? '#4ade80' : '#fde047';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText(owned ? 'Sudah dimiliki' : `Harga: ${formatNum(skin.price)} Koin`, mx + 82, ry + 64);
+
+        if (ry >= listTop - 12 && ry + rowH <= listTop + listH + 12) {
+          const label = equipped ? 'DIPAKAI' : owned ? 'PAKAI' : `${formatNum(skin.price)} K`;
+          const fill = equipped ? '#0284c7' : owned ? '#2563eb' : canAfford ? '#16a34a' : '#475569';
+          const highlight = equipped ? '#38bdf8' : owned ? '#60a5fa' : canAfford ? '#4ade80' : '#64748b';
+          drawPixelButton(`skin_${skin.id}`, mx + mw - 98, ry + 24, 78, 36, label, {
+            fill, highlight, fontSize: 10,
+            onClick: () => {
+              const res = store.buyOrEquipSkin(skin.id);
+              if (res.ok) {
+                pendingCharId = skin.id;
+                player.happyTimer = 1.6;
+                net.notifyCosmeticsChanged();
+                net.syncScore();
+                platform.sfx.playCoin();
+                addFloatText(width / 2, height * 0.25, res.action === 'bought' ? `SKIN BARU: ${skin.name}!` : `PAKAI ${skin.name}`, '#fde047');
+              } else {
+                platform.sfx.playFail();
+                addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+              }
+            },
+          });
+        }
+      });
+      ctx.restore();
+      return;
+    }
+
+    // --- TAB 3: COMPANION PETS + CUSTOM BOBBER SKINS ---
+    if (shopTab === 'pets') {
+      const petRowH = 74;
+      const bobRowH = 68;
+      const totalH = 26 + PETS.length * (petRowH + 8) + 32 + BOBBERS.length * (bobRowH + 8);
+      modalMaxScroll = Math.max(0, totalH - listH);
+      modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 8, listTop, mw - 16, listH);
+      ctx.clip();
+
+      let curY = listTop - modalScroll;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText('★ PET PENDAMPING (Terlihat Player Lain)', mx + 14, curY + 11);
+      curY += 26;
+
+      PETS.forEach((pet) => {
+        const ry = curY;
+        curY += petRowH + 8;
+        if (ry + petRowH < listTop || ry > listTop + listH) return;
+
+        const owned = store.state.ownedPets.includes(pet.id);
+        const equipped = store.state.equippedPetId === pet.id;
+        const canAfford = store.state.coins >= pet.price;
+
+        drawPixelBox(mx + 12, ry, mw - 24, petRowH, equipped ? '#172554' : '#1e293b', equipped ? pet.accent : '#334155');
+        drawPixelBox(mx + 18, ry + 11, 52, 52, '#0f172a', pet.accent);
+        sprites.drawPet(ctx, pet.id, mx + 44, ry + 58, 46, false);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 12px ${FONT_FAMILY}`;
+        ctx.fillText(pet.name, mx + 78, ry + 22);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillText(pet.desc.length > 28 ? pet.desc.slice(0, 27) + '…' : pet.desc, mx + 78, ry + 42);
+        ctx.fillStyle = owned ? '#4ade80' : '#fde047';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText(equipped ? 'Sedang menemani' : owned ? 'Dimiliki' : `${formatNum(pet.price)} Koin`, mx + 78, ry + 58);
+
+        if (ry >= listTop - 10 && ry + petRowH <= listTop + listH + 10) {
+          const label = equipped ? 'LEPAS' : owned ? 'PAKAI' : `${formatNum(pet.price)} K`;
+          const fill = equipped ? '#475569' : owned ? '#2563eb' : canAfford ? '#16a34a' : '#475569';
+          const highlight = equipped ? '#64748b' : owned ? '#60a5fa' : canAfford ? '#4ade80' : '#64748b';
+          drawPixelButton(`pet_${pet.id}`, mx + mw - 96, ry + 20, 76, 34, label, {
+            fill, highlight, fontSize: 10,
+            onClick: () => {
+              const res = store.buyOrEquipPet(pet.id);
+              if (res.ok) {
+                net.notifyCosmeticsChanged();
+                platform.sfx.playCoin();
+                const msg = res.action === 'bought' ? `PET BARU: ${pet.name}!` : res.action === 'equipped' ? `PET: ${pet.name}` : 'Pet disimpan';
+                addFloatText(width / 2, height * 0.25, msg, '#7dd3fc');
+              } else {
+                platform.sfx.playFail();
+                addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+              }
+            },
+          });
+        }
+      });
+
+      curY += 6;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText('★ SKIN PELAMPUNG UNIK', mx + 14, curY + 11);
+      curY += 26;
+
+      BOBBERS.forEach((bob) => {
+        const ry = curY;
+        curY += bobRowH + 8;
+        if (ry + bobRowH < listTop || ry > listTop + listH) return;
+
+        const owned = store.state.ownedBobbers.includes(bob.id);
+        const equipped = store.state.equippedBobberId === bob.id;
+        const canAfford = store.state.coins >= bob.price;
+
+        drawPixelBox(mx + 12, ry, mw - 24, bobRowH, equipped ? '#172554' : '#1e293b', equipped ? bob.accent : '#334155');
+        drawPixelBox(mx + 18, ry + 11, 46, 46, '#0f172a', bob.accent);
+        drawBobberSprite(mx + 41, ry + 34, bob.id);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 12px ${FONT_FAMILY}`;
+        ctx.fillText(bob.name, mx + 74, ry + 22);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillText(bob.desc.length > 29 ? bob.desc.slice(0, 28) + '…' : bob.desc, mx + 74, ry + 42);
+
+        if (ry >= listTop - 10 && ry + bobRowH <= listTop + listH + 10) {
+          const label = equipped ? 'DIPAKAI' : owned ? 'PAKAI' : `${formatNum(bob.price)} K`;
+          const fill = equipped ? '#0284c7' : owned ? '#2563eb' : canAfford ? '#16a34a' : '#475569';
+          const highlight = equipped ? '#38bdf8' : owned ? '#60a5fa' : canAfford ? '#4ade80' : '#64748b';
+          drawPixelButton(`bob_${bob.id}`, mx + mw - 96, ry + 17, 76, 34, label, {
+            fill, highlight, fontSize: 10,
+            onClick: () => {
+              const res = store.buyOrEquipBobber(bob.id);
+              if (res.ok) {
+                net.notifyCosmeticsChanged();
+                platform.sfx.playCoin();
+                addFloatText(width / 2, height * 0.25, `PELAMPUNG: ${bob.name}`, '#fde047');
+              } else {
+                platform.sfx.playFail();
+                addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+              }
+            },
+          });
+        }
+      });
+      ctx.restore();
+      return;
+    }
+
+    // --- TAB 4: ISLAND TICKETS & ROOM LUCK PARTY ---
+    const totalEventH = 26 + ISLANDS.length * 108 + 150;
+    modalMaxScroll = Math.max(0, totalEventH - listH);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
     ctx.save();
@@ -2343,81 +2787,60 @@ export function createGameEngine(platform) {
     ctx.rect(mx + 8, listTop, mw - 16, listH);
     ctx.clip();
 
-    RODS.forEach((rod, idx) => {
-      const ry = listTop + idx * (rowH + 10) - modalScroll;
-      if (ry + rowH < listTop || ry > listTop + listH) return;
+    let ey = listTop - modalScroll;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#5eead4';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillText('⛵ TIKET PERAHU & PINDAH PULAU', mx + 14, ey + 10);
+    ey += 24;
 
-      const owned = store.state.ownedRodIds.includes(rod.id);
-      const equipped = store.state.equippedRodId === rod.id;
-      const canAfford = store.state.coins >= rod.price;
+    ISLANDS.forEach((isl) => {
+      const cardH = 98;
+      const ry = ey;
+      ey += cardH + 10;
+      if (ry + cardH < listTop || ry > listTop + listH) return;
 
-      drawPixelBox(
-        mx + 12,
-        ry,
-        mw - 24,
-        rowH,
-        equipped ? '#172554' : '#1e293b',
-        equipped ? '#38bdf8' : '#334155'
-      );
+      const unlocked = store.state.unlockedIslands.includes(isl.id);
+      const isHere = store.state.currentIslandId === isl.id;
+      const canAfford = store.state.coins >= isl.ticketPrice;
 
-      // REAL PNG Fishing Rod preview inside Toko Joran card!
-      drawPixelBox(mx + 18, ry + 13, 52, 56, '#0f172a', rod.tipColor);
-      const drewRodIcon = sprites.drawRodIcon(ctx, rod.id, mx + 44, ry + 41, 48);
-      if (!drewRodIcon) {
-        ctx.strokeStyle = rod.color;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(mx + 28, ry + 56);
-        ctx.lineTo(mx + 54, ry + 24);
-        ctx.stroke();
-      }
-
+      drawPixelBox(mx + 12, ry, mw - 24, cardH, isHere ? '#134e4a' : '#1e293b', isHere ? isl.accent : '#334155');
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 12px ${FONT_FAMILY}`;
-      ctx.fillText(`Tier ${rod.tier} • ${rod.name}`, mx + 78, ry + 20);
+      ctx.fillStyle = isl.accent;
+      ctx.font = `bold 13px ${FONT_FAMILY}`;
+      ctx.fillText(isl.name, mx + 22, ry + 20);
 
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#cbd5e1';
       ctx.font = `10px ${FONT_FAMILY}`;
-      ctx.fillText(rod.desc, mx + 78, ry + 40);
+      const d1 = isl.desc.slice(0, 36);
+      const d2 = isl.desc.slice(36, 74);
+      ctx.fillText(d1, mx + 22, ry + 40);
+      if (d2) ctx.fillText(d2.trim(), mx + 22, ry + 54);
 
-      ctx.fillStyle = '#7dd3fc';
+      ctx.fillStyle = unlocked ? '#4ade80' : '#fde047';
       ctx.font = `bold 10px ${FONT_FAMILY}`;
-      ctx.fillText(`Luck x${rod.luck}  •  Speed x${rod.biteSpeed}`, mx + 78, ry + 60);
+      ctx.fillText(isHere ? '● Kamu sedang di pulau ini' : unlocked ? 'Tiket sudah terbuka (Gratis PP)' : `Tiket Permanen: ${formatNum(isl.ticketPrice)} Koin`, mx + 22, ry + 78);
 
-      if (ry >= listTop - 12 && ry + rowH <= listTop + listH + 12) {
-        let label = `${formatNum(rod.price)} K`;
-        let fill = canAfford && atShop ? '#16a34a' : '#475569';
-        let highlight = canAfford && atShop ? '#4ade80' : '#64748b';
-        if (equipped) {
-          label = 'DIPAKAI';
-          fill = '#0284c7';
-          highlight = '#38bdf8';
-        } else if (owned) {
-          label = 'PAKAI';
-          fill = '#2563eb';
-          highlight = '#60a5fa';
-        } else if (!atShop) {
-          fill = '#9a3412';
-          highlight = '#ea580c';
-        }
-
-        drawPixelButton(`rod_${rod.id}`, mx + mw - 98, ry + 22, 78, 36, label, {
-          fill,
-          highlight,
-          fontSize: 11,
+      if (ry >= listTop - 10 && ry + cardH <= listTop + listH + 10) {
+        const label = isHere ? 'DI SINI' : unlocked ? 'BERANGKAT' : `${formatNum(isl.ticketPrice)} K`;
+        const fill = isHere ? '#0f766e' : unlocked ? '#0284c7' : canAfford ? '#16a34a' : '#475569';
+        const highlight = isHere ? '#2dd4bf' : unlocked ? '#38bdf8' : canAfford ? '#4ade80' : '#64748b';
+        drawPixelButton(`isl_${isl.id}`, mx + mw - 106, ry + 56, 86, 32, label, {
+          fill, highlight, fontSize: 10,
           onClick: () => {
-            if (!owned && !atShop) {
-              platform.sfx.playClick();
-              activeModal = null;
-              walkTo(WORLD.rodShopX, 'shop');
-              return;
-            }
-            const res = store.buyOrEquipRod(rod.id);
+            if (isHere) return;
+            const res = store.unlockOrTravelIsland(isl.id);
             if (res.ok) {
-              platform.sfx.playCoin();
-              addFloatText(width / 2, height * 0.25, res.action === 'bought' ? `BELI ${rod.name}!` : `PAKAI ${rod.name}`, '#7dd3fc');
+              fishing.phase = 'idle';
+              fishing.hooked = null;
+              player.x = WORLD.defaultPlayerX;
+              localPetX = WORLD.defaultPlayerX - 44;
+              net.switchRoom(isl.room);
+              activeModal = null;
+              player.happyTimer = 1.6;
+              platform.sfx.playCatch(true);
+              addFloatText(width / 2, height * 0.34, `SELAMAT DATANG DI ${isl.shortName.toUpperCase()}!`, '#5eead4');
             } else {
               platform.sfx.playFail();
               addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
@@ -2426,6 +2849,54 @@ export function createGameEngine(platform) {
         });
       }
     });
+
+    // Room Luck Party Card
+    const party = net.getRoomParty();
+    const partyH = 128;
+    if (ey + partyH >= listTop && ey <= listTop + listH) {
+      drawPixelBox(mx + 12, ey, mw - 24, partyH, '#3b0764', '#fde047');
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 13px ${FONT_FAMILY}`;
+      ctx.fillText(`★ ${PARTY_EVENT.name}`, mx + 22, ey + 22);
+
+      ctx.fillStyle = '#f3e8ff';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText('Gandakan 2x peluang Epik, Legenda, Mitos', mx + 22, ey + 42);
+      ctx.fillText('& SECRET untuk SEMUA player di pulau (3 mnt)!', mx + 22, ey + 57);
+
+      ctx.fillStyle = party.active ? '#4ade80' : '#fbbf24';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText(
+        party.active
+          ? `● AKTIF (${party.host}) — Tambah +3 mnt lagi!`
+          : `Biaya Traktir: ${formatNum(PARTY_EVENT.cost)} Koin`,
+        mx + 22,
+        ey + 78
+      );
+
+      if (ey >= listTop - 10 && ey + partyH <= listTop + listH + 10) {
+        const canParty = store.state.coins >= PARTY_EVENT.cost;
+        drawPixelButton('start_party_btn', mx + 22, ey + 90, mw - 44, 30, `★ TRAKTIR ROOM (${formatNum(PARTY_EVENT.cost)} KOIN)`, {
+          fill: canParty ? '#d97706' : '#475569',
+          highlight: canParty ? '#fde047' : '#64748b',
+          fontSize: 11,
+          onClick: () => {
+            if (!store.spendCoinsForParty(PARTY_EVENT.cost)) {
+              platform.sfx.playFail();
+              addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+              return;
+            }
+            net.startRoomParty(PARTY_EVENT.durationSec);
+            activeModal = null;
+            player.happyTimer = 2.0;
+            spawnCelebration(player.x, height * 0.42, '#fde047');
+            platform.sfx.playCatch(true);
+            addFloatText(width / 2, height * 0.34, '★ PESTA HOKI 2x DIMULAI!! ★', '#fde047');
+          },
+        });
+      }
+    }
 
     ctx.restore();
   }
@@ -2498,9 +2969,14 @@ export function createGameEngine(platform) {
           : `??? (Tier ${sp.minTier})`;
       ctx.fillText(shortName, cx + cardW / 2, cy + 79);
 
-      ctx.fillStyle = unlocked ? '#94a3b8' : '#334155';
+      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.island === 'rawa' ? '#2dd4bf' : '#334155');
       ctx.font = `9px ${FONT_FAMILY}`;
-      ctx.fillText(unlocked ? `${record.count}x • ${record.maxKg}kg` : 'Belum dapat', cx + cardW / 2, cy + 95);
+      const subTxt = unlocked
+        ? `${record.count}x • ${record.maxKg}kg`
+        : sp.island === 'rawa'
+          ? 'Pulau Rawa'
+          : 'Belum dapat';
+      ctx.fillText(subTxt, cx + cardW / 2, cy + 95);
     });
 
     ctx.restore();
@@ -2763,26 +3239,62 @@ export function createGameEngine(platform) {
     const rod = store.getEquippedRod();
     const prog = store.getCollectionProgress();
     const netStatus = net.getStatus();
+    const curIsland = store.getCurrentIsland();
+    const curPet = store.getEquippedPet();
+    const curBobber = store.getEquippedBobber();
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fde047';
-    ctx.font = `bold 12px ${FONT_FAMILY}`;
-    ctx.fillText('Ganti Karakter (Langsung Berubah):', mx + 14, contentY + 10);
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillText('Skin Dimiliki (Tap untuk ganti):', mx + 14, contentY + 10);
 
-    drawCharacterChoiceCards(mx, contentY + 24, mw, store.state.characterId, (charId) => {
-      if (store.state.characterId === charId) return;
-      store.setCharacter(charId);
-      pendingCharId = charId;
-      player.happyTimer = 1.5;
-      net.syncScore();
-      platform.sfx.playCoin();
-      addFloatText(width / 2, height * 0.30, charId === 'girl' ? 'KARAKTER: PUTRI!' : 'KARAKTER: PUTRA!', '#fef08a');
+    drawPixelButton('profile_more_skins', mx + mw - 104, contentY, 90, 22, '+ BELI SKIN', {
+      fill: '#e11d48',
+      highlight: '#fb7185',
+      fontSize: 9,
+      onClick: () => {
+        platform.sfx.playClick();
+        activeModal = 'shop';
+        shopTab = 'skins';
+        modalScroll = 0;
+      },
+    });
+
+    // Owned skins horizontal compact cards (shows all unlocked skins!)
+    const ownedList = CHARACTER_SKINS.filter((s) => store.state.ownedSkins.includes(s.id));
+    const sGap = 6;
+    const sCardW = Math.floor((mw - 28 - sGap * (ownedList.length - 1)) / ownedList.length);
+    const sCardH = 114;
+    const sY = contentY + 28;
+    const previewFrame = (time % 3.2) > 2.85 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
+
+    ownedList.forEach((ch, idx) => {
+      const cx = mx + 14 + idx * (sCardW + sGap);
+      const isSel = store.state.characterId === ch.id;
+      drawPixelBox(cx, sY, sCardW, sCardH, isSel ? ch.bg : '#1e293b', isSel ? ch.accent : '#334155');
+      const sprSize = Math.min(72, sCardW - 2);
+      sprites.drawPlayer(ctx, isSel ? PLAYER_FRAMES.HAPPY : previewFrame, cx + sCardW / 2, sY + 84, sprSize, false, ch.id);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isSel ? '#fef08a' : '#e2e8f0';
+      ctx.font = `bold 8px ${FONT_FAMILY}`;
+      const shortN = ch.name.split(' ').pop();
+      ctx.fillText(shortN, cx + sCardW / 2, sY + 100);
+      registerButton(`prof_skin_${ch.id}`, cx, sY, sCardW, sCardH, () => {
+        if (store.state.characterId === ch.id) return;
+        store.setCharacter(ch.id);
+        pendingCharId = ch.id;
+        player.happyTimer = 1.5;
+        net.notifyCosmeticsChanged();
+        net.syncScore();
+        platform.sfx.playCoin();
+        addFloatText(width / 2, height * 0.30, `SKIN: ${ch.name.toUpperCase()}!`, '#fef08a');
+      });
     });
 
     // Player Stats Card
-    const statsY = contentY + 204;
-    drawPixelBox(mx + 14, statsY, mw - 28, 166, '#1e293b', '#334155');
+    const statsY = sY + sCardH + 14;
+    drawPixelBox(mx + 14, statsY, mw - 28, 206, '#1e293b', '#334155');
     ctx.textAlign = 'left';
     ctx.fillStyle = '#7dd3fc';
     ctx.font = `bold 12px ${FONT_FAMILY}`;
@@ -2806,11 +3318,13 @@ export function createGameEngine(platform) {
 
     const rows = [
       ['Nama', netStatus.playerName, '#ffffff'],
-      ['Room', netStatus.connected ? `${netStatus.room} (${netStatus.onlineCount} Online)` : 'Mode Offline', netStatus.connected ? '#4ade80' : '#fbbf24'],
+      ['Pulau / Room', `${curIsland.shortName} (${netStatus.onlineCount} Online)`, '#4ade80'],
       ['Total Poin', `${formatNum(store.state.points)} Poin`, '#7dd3fc'],
       ['Total Koin', `${formatNum(store.state.coins)} Koin`, '#fde047'],
-      ['Ikan / Koleksi', `${formatNum(store.state.totalCaught)} Ekor • ${prog.discovered}/${prog.total}`, '#c084fc'],
+      ['Koleksi Index', `${formatNum(store.state.totalCaught)} Ekor • ${prog.discovered}/${prog.total}`, '#c084fc'],
       ['Joran Aktif', rod.name, rod.tipColor],
+      ['Pet Aktif', curPet ? curPet.name : 'Belum dipakai', curPet ? curPet.accent : '#64748b'],
+      ['Pelampung', curBobber.name, curBobber.accent],
     ];
     rows.forEach(([k, v, col], idx) => {
       const ry = statsY + 40 + idx * 19;
@@ -2827,13 +3341,13 @@ export function createGameEngine(platform) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#64748b';
     ctx.font = `10px ${FONT_FAMILY}`;
-    ctx.fillText('Pilihan karakter otomatis tersimpan.', mx + mw / 2, my + mh - 16);
+    ctx.fillText('Skin, Pet, Pelampung & Pulau tersimpan otomatis.', mx + mw / 2, my + mh - 16);
   }
 
   function render() {
     const { width, height, pixelRatio } = platform.getSize();
     buttons = [];
-    worldHotspots = { rodShop: null, fishShop: null };
+    worldHotspots = { rodShop: null, fishShop: null, boat: null };
 
     ctx.save();
     ctx.scale(pixelRatio, pixelRatio);
@@ -2956,6 +3470,14 @@ export function createGameEngine(platform) {
         } else {
           walkTo(WORLD.fishShopX, 'bucket');
         }
+        return;
+      }
+
+      if (hitRect(x, y, worldHotspots.boat)) {
+        platform.sfx.playClick();
+        activeModal = 'shop';
+        shopTab = 'event';
+        modalScroll = 0;
         return;
       }
 

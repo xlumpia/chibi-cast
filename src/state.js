@@ -1,22 +1,39 @@
 /**
- * Game State, Persistence, Economy, Balanced Fish RNG, Favorites, Held Fish, and Collection Management
+ * Game State, Persistence, Economy, Balanced Island Fish RNG,
+ * Skins, Pets, Bobbers, Island Tickets, Favorites, Held Fish & Collection Management
  */
 
-import { RODS, ROD_RARITY_RATES, FISH_SPECIES, MOCK_LEADERBOARD } from './data.js';
+import {
+  RODS,
+  ROD_RARITY_RATES,
+  ISLANDS,
+  CHARACTER_SKINS,
+  PETS,
+  BOBBERS,
+  FISH_SPECIES,
+  MOCK_LEADERBOARD,
+} from './data.js';
 
 const SAVE_KEY = 'chibi_fishing_save_v1';
 
 function createDefaultState() {
   return {
     playerName: 'Kamu',
-    characterId: 'boy', // 'boy' | 'girl'
+    characterId: 'boy',
     characterChosen: false,
+    ownedSkins: ['boy', 'girl'],
+    ownedPets: [],
+    equippedPetId: null,
+    ownedBobbers: ['classic'],
+    equippedBobberId: 'classic',
+    unlockedIslands: ['chibi'],
+    currentIslandId: 'chibi',
     coins: 0,
     points: 0,
     totalCaught: 0,
     equippedRodId: 'bamboo',
     ownedRodIds: ['bamboo'],
-    heldFishUid: null, // uid of bucket fish currently held/shown off
+    heldFishUid: null,
     bucket: [], // { uid, speciesId, kg, coins, points, caughtAt, favorite }
     collection: {}, // { [speciesId]: { count, maxKg, firstCaughtAt } }
   };
@@ -28,6 +45,24 @@ export function createGameState(platform) {
   if (!Array.isArray(state.ownedRodIds) || !state.ownedRodIds.includes('bamboo')) {
     state.ownedRodIds = ['bamboo'];
   }
+  if (!Array.isArray(state.ownedSkins)) state.ownedSkins = ['boy', 'girl'];
+  if (!state.ownedSkins.includes('boy')) state.ownedSkins.push('boy');
+  if (!state.ownedSkins.includes('girl')) state.ownedSkins.push('girl');
+  if (!state.ownedSkins.includes(state.characterId)) state.characterId = 'boy';
+
+  if (!Array.isArray(state.ownedPets)) state.ownedPets = [];
+  if (state.equippedPetId && !state.ownedPets.includes(state.equippedPetId)) {
+    state.equippedPetId = null;
+  }
+
+  if (!Array.isArray(state.ownedBobbers)) state.ownedBobbers = ['classic'];
+  if (!state.ownedBobbers.includes('classic')) state.ownedBobbers.unshift('classic');
+  if (!state.ownedBobbers.includes(state.equippedBobberId)) state.equippedBobberId = 'classic';
+
+  if (!Array.isArray(state.unlockedIslands)) state.unlockedIslands = ['chibi'];
+  if (!state.unlockedIslands.includes('chibi')) state.unlockedIslands.unshift('chibi');
+  if (!state.unlockedIslands.includes(state.currentIslandId)) state.currentIslandId = 'chibi';
+
   if (!Array.isArray(state.bucket)) state.bucket = [];
   if (!state.collection || typeof state.collection !== 'object') state.collection = {};
   if (state.heldFishUid && !state.bucket.some((b) => b.uid === state.heldFishUid)) {
@@ -42,16 +77,36 @@ export function createGameState(platform) {
     return RODS.find((r) => r.id === state.equippedRodId) || RODS[0];
   }
 
+  function getCurrentIsland() {
+    return ISLANDS.find((i) => i.id === state.currentIslandId) || ISLANDS[0];
+  }
+
+  function getEquippedPet() {
+    if (!state.equippedPetId) return null;
+    return PETS.find((p) => p.id === state.equippedPetId) || null;
+  }
+
+  function getEquippedBobber() {
+    return BOBBERS.find((b) => b.id === state.equippedBobberId) || BOBBERS[0];
+  }
+
   function getSpeciesById(id) {
     return FISH_SPECIES.find((f) => f.id === id) || FISH_SPECIES[0];
   }
 
-  function rollFish() {
+  function rollFish({ luckPartyActive = false } = {}) {
     const rod = getEquippedRod();
-    const rateTable = ROD_RARITY_RATES[rod.tier] || ROD_RARITY_RATES[1];
+    const islandId = state.currentIslandId || 'chibi';
+    const baseRates = ROD_RARITY_RATES[rod.tier] || ROD_RARITY_RATES[1];
 
-    // Step 1: Roll rarity tier strictly from balanced percentage table
-    const rarityEntries = Object.entries(rateTable);
+    // Apply 2x Luck Party boost to Epic, Legendary, Mythic & Secret if active in room!
+    const boosted = {};
+    for (const [k, pct] of Object.entries(baseRates)) {
+      const mult = luckPartyActive && (k === 'epic' || k === 'legendary' || k === 'mythic' || k === 'secret') ? 2.0 : 1.0;
+      boosted[k] = pct * mult;
+    }
+
+    const rarityEntries = Object.entries(boosted);
     const totalRate = rarityEntries.reduce((sum, [, pct]) => sum + pct, 0);
     let rr = Math.random() * totalRate;
     let chosenRarity = rarityEntries[0][0];
@@ -63,9 +118,10 @@ export function createGameState(platform) {
       }
     }
 
-    // Step 2: Pick a species within the rolled rarity tier
-    const pool = FISH_SPECIES.filter((f) => f.rarity === chosenRarity && f.minTier <= rod.tier);
-    const candidates = pool.length > 0 ? pool : FISH_SPECIES.filter((f) => f.minTier <= rod.tier);
+    // Pick species matching island + rarity
+    const matchesIsland = (f) => !f.island || f.island === 'all' || f.island === islandId;
+    const pool = FISH_SPECIES.filter((f) => f.rarity === chosenRarity && f.minTier <= rod.tier && matchesIsland(f));
+    const candidates = pool.length > 0 ? pool : FISH_SPECIES.filter((f) => f.minTier <= rod.tier && matchesIsland(f));
     const totalWeight = candidates.reduce((sum, f) => sum + (f.weight || 10), 0);
     let r = Math.random() * totalWeight;
     let picked = candidates[0];
@@ -78,8 +134,7 @@ export function createGameState(platform) {
     }
 
     // Weight variation scales coins, points, and held-fish visual size!
-    // Small chance (7%) for a jumbo specimen!
-    const isJumbo = picked.rarity !== 'trash' && Math.random() < 0.07;
+    const isJumbo = picked.rarity !== 'trash' && Math.random() < (luckPartyActive ? 0.12 : 0.07);
     const sizeRoll = isJumbo ? (0.85 + Math.random() * 0.35) : Math.pow(Math.random(), 1.3);
     const kg = Number((picked.minKg + (picked.maxKg - picked.minKg) * sizeRoll).toFixed(2));
     const sizeMult = 0.88 + sizeRoll * 0.45;
@@ -167,10 +222,20 @@ export function createGameState(platform) {
     };
   }
 
+  // Returns bucket sorted with Favorited fish pinned cleanly at the VERY TOP!
+  function getSortedBucket() {
+    return state.bucket.slice().sort((a, b) => {
+      const fa = a.favorite ? 1 : 0;
+      const fb = b.favorite ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      return (b.caughtAt || 0) - (a.caughtAt || 0);
+    });
+  }
+
   function sellFish(uid) {
     const idx = state.bucket.findIndex((item) => item.uid === uid);
     if (idx === -1) return 0;
-    if (state.bucket[idx].favorite) return -1; // protected by favorite lock!
+    if (state.bucket[idx].favorite) return -1;
     const [removed] = state.bucket.splice(idx, 1);
     if (state.heldFishUid === removed.uid) {
       state.heldFishUid = null;
@@ -241,13 +306,101 @@ export function createGameState(platform) {
     return { ok: true, action: 'bought', rod };
   }
 
+  function buyOrEquipSkin(skinId) {
+    const skin = CHARACTER_SKINS.find((s) => s.id === skinId);
+    if (!skin) return { ok: false, reason: 'invalid' };
+    if (state.ownedSkins.includes(skinId)) {
+      state.characterId = skinId;
+      state.characterChosen = true;
+      save();
+      return { ok: true, action: 'equipped', skin };
+    }
+    if (state.coins < skin.price) {
+      return { ok: false, reason: 'coins' };
+    }
+    state.coins -= skin.price;
+    state.ownedSkins.push(skinId);
+    state.characterId = skinId;
+    state.characterChosen = true;
+    save();
+    return { ok: true, action: 'bought', skin };
+  }
+
+  function buyOrEquipPet(petId) {
+    const pet = PETS.find((p) => p.id === petId);
+    if (!pet) return { ok: false, reason: 'invalid' };
+    if (state.ownedPets.includes(petId)) {
+      if (state.equippedPetId === petId) {
+        state.equippedPetId = null;
+        save();
+        return { ok: true, action: 'unequipped', pet };
+      }
+      state.equippedPetId = petId;
+      save();
+      return { ok: true, action: 'equipped', pet };
+    }
+    if (state.coins < pet.price) {
+      return { ok: false, reason: 'coins' };
+    }
+    state.coins -= pet.price;
+    state.ownedPets.push(petId);
+    state.equippedPetId = petId;
+    save();
+    return { ok: true, action: 'bought', pet };
+  }
+
+  function buyOrEquipBobber(bobberId) {
+    const bobber = BOBBERS.find((b) => b.id === bobberId);
+    if (!bobber) return { ok: false, reason: 'invalid' };
+    if (state.ownedBobbers.includes(bobberId)) {
+      state.equippedBobberId = bobberId;
+      save();
+      return { ok: true, action: 'equipped', bobber };
+    }
+    if (state.coins < bobber.price) {
+      return { ok: false, reason: 'coins' };
+    }
+    state.coins -= bobber.price;
+    state.ownedBobbers.push(bobberId);
+    state.equippedBobberId = bobberId;
+    save();
+    return { ok: true, action: 'bought', bobber };
+  }
+
+  function unlockOrTravelIsland(islandId) {
+    const island = ISLANDS.find((i) => i.id === islandId);
+    if (!island) return { ok: false, reason: 'invalid' };
+    if (state.unlockedIslands.includes(islandId)) {
+      const changed = state.currentIslandId !== islandId;
+      state.currentIslandId = islandId;
+      save();
+      return { ok: true, action: changed ? 'traveled' : 'already', island };
+    }
+    if (state.coins < island.ticketPrice) {
+      return { ok: false, reason: 'coins', island };
+    }
+    state.coins -= island.ticketPrice;
+    state.unlockedIslands.push(islandId);
+    state.currentIslandId = islandId;
+    save();
+    return { ok: true, action: 'unlocked', island };
+  }
+
+  function spendCoinsForParty(cost) {
+    if (state.coins < cost) return false;
+    state.coins -= cost;
+    save();
+    return true;
+  }
+
   function getCollectionProgress() {
     const discovered = Object.keys(state.collection).length;
     return { discovered, total: FISH_SPECIES.length };
   }
 
   function setCharacter(charId) {
-    if (charId !== 'boy' && charId !== 'girl') return;
+    const skin = CHARACTER_SKINS.find((s) => s.id === charId);
+    if (!skin || !state.ownedSkins.includes(charId)) return;
     state.characterId = charId;
     state.characterChosen = true;
     save();
@@ -256,6 +409,7 @@ export function createGameState(platform) {
   function getLeaderboard(tab = 'friends') {
     const base = tab === 'global' ? MOCK_LEADERBOARD.global : MOCK_LEADERBOARD.friends;
     const rod = getEquippedRod();
+    const skin = CHARACTER_SKINS.find((s) => s.id === state.characterId) || CHARACTER_SKINS[0];
     const list = [
       ...base.map((row) => ({ ...row, isMe: false })),
       {
@@ -263,7 +417,7 @@ export function createGameState(platform) {
         name: `${state.playerName} (Kamu)`,
         points: state.points,
         rod: rod.name,
-        avatarColor: state.characterId === 'girl' ? '#f43f5e' : '#f59e0b',
+        avatarColor: skin.accent,
         isMe: true,
       },
     ];
@@ -276,6 +430,9 @@ export function createGameState(platform) {
     save,
     setCharacter,
     getEquippedRod,
+    getCurrentIsland,
+    getEquippedPet,
+    getEquippedBobber,
     getSpeciesById,
     rollFish,
     recordCatch,
@@ -283,11 +440,17 @@ export function createGameState(platform) {
     toggleHoldFish,
     clearHeldFish,
     getHeldFish,
+    getSortedBucket,
     sellFish,
     sellAllFish,
     getBucketValue,
     getSellableSummary,
     buyOrEquipRod,
+    buyOrEquipSkin,
+    buyOrEquipPet,
+    buyOrEquipBobber,
+    unlockOrTravelIsland,
+    spendCoinsForParty,
     getCollectionProgress,
     getLeaderboard,
   };
