@@ -135,16 +135,26 @@ const NPC_CELLS = {
 };
 
 const BUILDING_CELLS = {
-  rod_shop:   { col: 0, row: 0 },
-  fish_shop:  { col: 1, row: 0 },
-  lighthouse: { col: 0, row: 1 },
-  palm:       { col: 1, row: 1 },
+  rod_shop:      { sheet: 'buildings',     col: 0, row: 0 },
+  fish_shop:     { sheet: 'buildings',     col: 1, row: 0 },
+  lighthouse:    { sheet: 'buildings',     col: 0, row: 1 },
+  palm:          { sheet: 'buildings',     col: 1, row: 1 },
+  rawa_rod_shop: { sheet: 'buildingsRawa', col: 0, row: 0 },
+  rawa_fish_shop:{ sheet: 'buildingsRawa', col: 1, row: 0 },
+  rawa_tower:    { sheet: 'buildingsRawa', col: 0, row: 1 },
+  rawa_tree:     { sheet: 'buildingsRawa', col: 1, row: 1 },
 };
 
 const DOCK_PROP_INDEX = {
   boat:     0,
   barrel:   1,
   signpost: 2,
+};
+
+const RAWA_PROP_INDEX = {
+  crystal_teal:   0,
+  crystal_violet: 1,
+  lotus_pad:      2,
 };
 
 export const PLAYER_FRAMES = {
@@ -176,11 +186,13 @@ export function createSpriteBank(platform) {
     npcs:         { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
     npcsRawa:     { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
     buildings:    { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
+    buildingsRawa:{ img: null, ready: false, cols: 2, rows: 2, cellW: 224, cellH: 224 },
     fish:         { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
     fishExtra:    { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
     fishIsland2:  { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 72 },
     rods:         { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
     dockProps:    { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
+    rawaProps:    { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
     island:       { img: null, ready: false },
     island2:      { img: null, ready: false },
     pier:         { img: null, ready: false },
@@ -213,11 +225,13 @@ export function createSpriteBank(platform) {
   loadSheet('npcs',             './assets/npcs_sheet.png');
   loadSheet('npcsRawa',         './assets/npcs_rawa_sheet.png?v=5');
   loadSheet('buildings',        './assets/buildings_sheet.png');
+  loadSheet('buildingsRawa',    './assets/buildings_rawa_sheet.png?v=6');
   loadSheet('fish',             './assets/fish_sheet.png');
   loadSheet('fishExtra',        './assets/fish_extra_sheet.png');
   loadSheet('fishIsland2',      './assets/fish_island2_sheet.png');
   loadSheet('rods',             './assets/rods_sheet.png');
   loadSheet('dockProps',        './assets/dock_props.png');
+  loadSheet('rawaProps',        './assets/rawa_props.png?v=6');
   loadSheet('island',           './assets/island_terrain.png');
   loadSheet('island2',          './assets/island2_terrain.png?v=4');
   loadSheet('pier',             './assets/pier_deck.png');
@@ -316,8 +330,9 @@ export function createSpriteBank(platform) {
 
   function drawBuilding(ctx, buildingKey, centerX, bottomY, size = 248, flipX = false, swayRad = 0) {
     const cell = BUILDING_CELLS[buildingKey];
-    if (!cell || !images.buildings.ready || !images.buildings.img) return false;
-    const sheet = images.buildings;
+    if (!cell) return false;
+    const sheet = images[cell.sheet] && images[cell.sheet].ready ? images[cell.sheet] : images.buildings;
+    if (!sheet.ready || !sheet.img) return false;
     const sx = cell.col * sheet.cellW;
     const sy = cell.row * sheet.cellH;
     ctx.save();
@@ -334,6 +349,12 @@ export function createSpriteBank(platform) {
     const col = DOCK_PROP_INDEX[propKey];
     if (col === undefined) return false;
     return drawAtlasCell(ctx, images.dockProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
+  }
+
+  function drawRawaProp(ctx, propKey, centerX, bottomY, size = 64, flipX = false) {
+    const col = RAWA_PROP_INDEX[propKey];
+    if (col === undefined) return false;
+    return drawAtlasCell(ctx, images.rawaProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
   }
 
   function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0) {
@@ -487,6 +508,7 @@ export function createSpriteBank(platform) {
     drawNPC,
     drawBuilding,
     drawDockProp,
+    drawRawaProp,
     drawHeldRod,
     drawRodIcon,
     drawIslandTerrain,
