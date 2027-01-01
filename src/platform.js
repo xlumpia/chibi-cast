@@ -246,11 +246,15 @@ export function createPlatform() {
       screenWidth = Math.max(320, Math.round(rect.width || 390));
       screenHeight = Math.max(540, Math.round(rect.height || 700));
       pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-      mainCanvas.width = Math.round(screenWidth * pixelRatio);
-      mainCanvas.height = Math.round(screenHeight * pixelRatio);
+      const nextW = Math.round(screenWidth * pixelRatio);
+      const nextH = Math.round(screenHeight * pixelRatio);
+      if (mainCanvas.width !== nextW) mainCanvas.width = nextW;
+      if (mainCanvas.height !== nextH) mainCanvas.height = nextH;
     };
     updateSize();
     window.addEventListener('resize', updateSize);
+    mainCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    mainCanvas.addEventListener('selectstart', (e) => e.preventDefault());
   }
 
   function createOffscreenCanvas(w, h) {
