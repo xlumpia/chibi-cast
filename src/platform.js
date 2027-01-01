@@ -1,0 +1,511 @@
+/**
+ * Platform Adapter for TikTok Mini Games (TTMinis.game / tt) + Local Browser Preview.
+ * Provides unified Canvas 2D, Image, Touch/Mouse, Storage, Audio (BGM+SFX),
+ * Lifecycle (onShow/onHide), Login, HTTP Request, and WebSocket bridges.
+ */
+
+function getTikTokAPI() {
+  if (typeof globalThis !== 'undefined') {
+    if (globalThis.TTMinis && globalThis.TTMinis.game) return globalThis.TTMinis.game;
+    if (globalThis.tt && typeof globalThis.tt.createCanvas === 'function') return globalThis.tt;
+  }
+  return null;
+}
+
+function getQueryParam(key) {
+  if (typeof globalThis === 'undefined' || !globalThis.location || !globalThis.location.search) return null;
+  try {
+    return new URLSearchParams(globalThis.location.search).get(key);
+  } catch {
+    return null;
+  }
+}
+
+class RetroSfx {
+  constructor(isTikTok) {
+    this.isTikTok = isTikTok;
+    this.ctx = null;
+    this.muted = false;
+  }
+
+  _ensureCtx() {
+    if (this.muted || this.isTikTok) return null;
+    if (!this.ctx && typeof globalThis !== 'undefined') {
+      const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          this.ctx = new AudioCtx();
+        } catch {
+          return null;
+        }
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  playTone(freq, duration = 0.08, type = 'square', volume = 0.08, slideTo = null) {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + duration);
+    }
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  playCast() {
+    this.playTone(520, 0.12, 'triangle', 0.09, 210);
+    setTimeout(() => this.playTone(180, 0.1, 'sine', 0.08, 90), 110);
+  }
+
+  playBite() {
+    this.playTone(760, 0.07, 'square', 0.09);
+    setTimeout(() => this.playTone(980, 0.1, 'square', 0.09), 80);
+  }
+
+  playCatch(isRare = false) {
+    const notes = isRare ? [523, 659, 784, 1046, 1318] : [523, 659, 784];
+    notes.forEach((n, i) => {
+      setTimeout(() => this.playTone(n, 0.12, 'square', 0.08), i * 75);
+    });
+  }
+
+  playFail() {
+    this.playTone(300, 0.12, 'sawtooth', 0.07, 170);
+    setTimeout(() => this.playTone(190, 0.18, 'sawtooth', 0.07, 110), 120);
+  }
+
+  playCoin() {
+    this.playTone(988, 0.06, 'square', 0.07);
+    setTimeout(() => this.playTone(1319, 0.13, 'square', 0.07), 60);
+  }
+
+  playClick() {
+    this.playTone(620, 0.04, 'square', 0.05);
+  }
+}
+
+export function createPlatform() {
+  const tt = getTikTokAPI();
+  const isTikTok = Boolean(tt);
+  const sfx = new RetroSfx(isTikTok);
+
+  // Looping Background Music Controller (TTMinis.game.createInnerAudioContext on TikTok, Audio in browser)
+  const bgm = (() => {
+    let muted = false;
+    let started = false;
+    let pausedByLifecycle = false;
+    let audio = null;
+
+    function loadMutedPref() {
+      try {
+        const raw = isTikTok && tt.getStorageSync
+          ? tt.getStorageSync('chibi_bgm_muted')
+          : globalThis.localStorage?.getItem('chibi_bgm_muted');
+        muted = raw === '1' || raw === true;
+      } catch {}
+    }
+
+    function saveMutedPref() {
+      try {
+        if (isTikTok && tt.setStorageSync) tt.setStorageSync('chibi_bgm_muted', muted ? '1' : '0');
+        else globalThis.localStorage?.setItem('chibi_bgm_muted', muted ? '1' : '0');
+      } catch {}
+    }
+
+    function ensureAudio() {
+      if (audio) return audio;
+      if (isTikTok && typeof tt.createInnerAudioContext === 'function') {
+        audio = tt.createInnerAudioContext();
+        audio.src = './assets/bgm_island.wav';
+        audio.loop = true;
+        audio.volume = 0.42;
+      } else if (typeof Audio !== 'undefined') {
+        audio = new Audio('./assets/bgm_island.wav');
+        audio.loop = true;
+        audio.volume = 0.42;
+      }
+      return audio;
+    }
+
+    function startIfAllowed() {
+      if (muted || started) return;
+      const a = ensureAudio();
+      if (!a) return;
+      try {
+        const res = a.play();
+        if (res && typeof res.then === 'function') {
+          res.then(() => { started = true; }).catch(() => { started = false; });
+        } else {
+          started = true;
+        }
+      } catch {
+        started = false;
+      }
+    }
+
+    function pauseForHide() {
+      if (audio && started && !muted) {
+        pausedByLifecycle = true;
+        try { audio.pause(); } catch {}
+        started = false;
+      }
+    }
+
+    function resumeForShow() {
+      if (pausedByLifecycle && !muted) {
+        pausedByLifecycle = false;
+        startIfAllowed();
+      }
+    }
+
+    function toggle() {
+      muted = !muted;
+      saveMutedPref();
+      const a = ensureAudio();
+      if (!a) return muted;
+      if (muted) {
+        pausedByLifecycle = false;
+        try { a.pause(); } catch {}
+        started = false;
+      } else {
+        started = false;
+        startIfAllowed();
+      }
+      return muted;
+    }
+
+    loadMutedPref();
+    return {
+      get muted() { return muted; },
+      startIfAllowed,
+      pauseForHide,
+      resumeForShow,
+      toggle,
+    };
+  })();
+
+  // Register TikTok / Browser lifecycle hooks (auto-pause/resume BGM on background/foreground)
+  const lifecycleHandlers = { show: [], hide: [] };
+  if (isTikTok) {
+    if (typeof tt.onHide === 'function') {
+      tt.onHide(() => {
+        bgm.pauseForHide();
+        lifecycleHandlers.hide.forEach((fn) => fn());
+      });
+    }
+    if (typeof tt.onShow === 'function') {
+      tt.onShow((opts) => {
+        bgm.resumeForShow();
+        lifecycleHandlers.show.forEach((fn) => fn(opts));
+      });
+    }
+  } else if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        bgm.pauseForHide();
+        lifecycleHandlers.hide.forEach((fn) => fn());
+      } else {
+        bgm.resumeForShow();
+        lifecycleHandlers.show.forEach((fn) => fn());
+      }
+    });
+  }
+
+  let mainCanvas;
+  let screenWidth = 390;
+  let screenHeight = 844;
+  let pixelRatio = 2;
+
+  if (isTikTok) {
+    const sys = tt.getSystemInfoSync ? tt.getSystemInfoSync() : { windowWidth: 390, windowHeight: 844, pixelRatio: 2 };
+    screenWidth = sys.windowWidth || 390;
+    screenHeight = sys.windowHeight || 844;
+    pixelRatio = Math.min(sys.pixelRatio || 2, 3);
+    mainCanvas = tt.createCanvas();
+    mainCanvas.width = Math.round(screenWidth * pixelRatio);
+    mainCanvas.height = Math.round(screenHeight * pixelRatio);
+  } else {
+    const frame = document.getElementById('phone-frame') || document.body;
+    mainCanvas = document.createElement('canvas');
+    frame.appendChild(mainCanvas);
+    const updateSize = () => {
+      const rect = frame.getBoundingClientRect();
+      screenWidth = Math.max(320, Math.round(rect.width || 390));
+      screenHeight = Math.max(540, Math.round(rect.height || 700));
+      pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      mainCanvas.width = Math.round(screenWidth * pixelRatio);
+      mainCanvas.height = Math.round(screenHeight * pixelRatio);
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+  }
+
+  function createOffscreenCanvas(w, h) {
+    const c = isTikTok ? tt.createCanvas() : document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function createImage() {
+    if (isTikTok && typeof tt.createImage === 'function') {
+      return tt.createImage();
+    }
+    return new Image();
+  }
+
+  const pointerHandlers = { down: [], move: [], up: [] };
+  const keysDown = new Set();
+
+  if (!isTikTok && typeof window !== 'undefined') {
+    window.addEventListener('keydown', (e) => {
+      bgm.startIfAllowed();
+      keysDown.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => {
+      keysDown.delete(e.code);
+    });
+    window.addEventListener('blur', () => {
+      keysDown.clear();
+    });
+  }
+
+  function emit(type, x, y) {
+    if (type === 'down') bgm.startIfAllowed();
+    for (const fn of pointerHandlers[type]) {
+      fn(x, y);
+    }
+  }
+
+  if (isTikTok) {
+    if (tt.onTouchStart) {
+      tt.onTouchStart((e) => {
+        const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
+        if (t) emit('down', t.clientX, t.clientY);
+      });
+    }
+    if (tt.onTouchMove) {
+      tt.onTouchMove((e) => {
+        const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
+        if (t) emit('move', t.clientX, t.clientY);
+      });
+    }
+    if (tt.onTouchEnd) {
+      tt.onTouchEnd((e) => {
+        const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
+        if (t) emit('up', t.clientX, t.clientY);
+      });
+    }
+    if (tt.onTouchCancel) {
+      tt.onTouchCancel(() => emit('up', -1, -1));
+    }
+  } else {
+    let isPointerDown = false;
+    const toLocal = (clientX, clientY) => {
+      const rect = mainCanvas.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * screenWidth,
+        y: ((clientY - rect.top) / rect.height) * screenHeight,
+      };
+    };
+
+    mainCanvas.addEventListener('pointerdown', (e) => {
+      isPointerDown = true;
+      mainCanvas.setPointerCapture?.(e.pointerId);
+      const p = toLocal(e.clientX, e.clientY);
+      emit('down', p.x, p.y);
+    });
+    mainCanvas.addEventListener('pointermove', (e) => {
+      if (!isPointerDown) return;
+      const p = toLocal(e.clientX, e.clientY);
+      emit('move', p.x, p.y);
+    });
+    const finish = (e) => {
+      if (!isPointerDown) return;
+      isPointerDown = false;
+      const p = toLocal(e.clientX, e.clientY);
+      emit('up', p.x, p.y);
+    };
+    mainCanvas.addEventListener('pointerup', finish);
+    mainCanvas.addEventListener('pointercancel', finish);
+  }
+
+  // Unified Login (TTMinis.game.login on TikTok; guest session / ?name= param in browser)
+  function login() {
+    if (isTikTok && typeof tt.login === 'function') {
+      return new Promise((resolve) => {
+        tt.login({
+          success(res) {
+            resolve({ isTikTok: true, code: res.code || null, guestId: null, name: null });
+          },
+          fail() {
+            resolve({ isTikTok: true, code: null, guestId: null, name: null });
+          },
+        });
+      });
+    }
+
+    // In browser, support ?name=Bimo&room=dermaga-1 for instant 2-tab multiplayer testing!
+    const customName = getQueryParam('name');
+    const storageKey = customName ? `chibi_guest_id_${customName}` : 'chibi_guest_id';
+    let guestId = null;
+    try {
+      guestId = globalThis.sessionStorage?.getItem(storageKey);
+      if (!guestId) {
+        guestId = 'p_' + Math.random().toString(36).slice(2, 8);
+        globalThis.sessionStorage?.setItem(storageKey, guestId);
+      }
+    } catch {
+      guestId = 'p_' + Math.random().toString(36).slice(2, 8);
+    }
+
+    return Promise.resolve({
+      isTikTok: false,
+      code: null,
+      guestId,
+      name: customName || `Pemancing_${guestId.slice(-4).toUpperCase()}`,
+    });
+  }
+
+  // Unified HTTP JSON Request (TTMinis.game.request on TikTok; fetch in browser)
+  function httpRequest({ url, method = 'GET', data = null, timeout = 8000 }) {
+    if (isTikTok && typeof tt.request === 'function') {
+      return new Promise((resolve, reject) => {
+        tt.request({
+          url,
+          method,
+          data: data || undefined,
+          header: { 'content-type': 'application/json' },
+          timeout,
+          success(res) {
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              resolve(res.data);
+            } else {
+              reject(new Error(`HTTP ${res.statusCode}`));
+            }
+          },
+          fail(err) {
+            reject(err);
+          },
+        });
+      });
+    }
+
+    const opts = {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+    };
+    if (data && method !== 'GET') {
+      opts.body = JSON.stringify(data);
+    }
+    return fetch(url, opts).then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    });
+  }
+
+  // Unified WebSocket Bridge (TTMinis.game.connectSocket on TikTok; WebSocket in browser)
+  function connectSocket(url) {
+    if (isTikTok && typeof tt.connectSocket === 'function') {
+      const task = tt.connectSocket({ url });
+      return {
+        onOpen(cb) { task.onOpen(cb); },
+        onMessage(cb) { task.onMessage((ev) => cb(ev.data)); },
+        onClose(cb) { task.onClose(cb); },
+        onError(cb) { task.onError(cb); },
+        send(str) {
+          try { task.send({ data: str }); } catch {}
+        },
+        close() {
+          try { task.close(); } catch {}
+        },
+      };
+    }
+
+    if (typeof WebSocket === 'undefined') return null;
+    const ws = new WebSocket(url);
+    return {
+      onOpen(cb) { ws.addEventListener('open', cb); },
+      onMessage(cb) { ws.addEventListener('message', (ev) => cb(ev.data)); },
+      onClose(cb) { ws.addEventListener('close', cb); },
+      onError(cb) { ws.addEventListener('error', cb); },
+      send(str) {
+        if (ws.readyState === WebSocket.OPEN) {
+          try { ws.send(str); } catch {}
+        }
+      },
+      close() {
+        try { ws.close(); } catch {}
+      },
+    };
+  }
+
+  return {
+    isTikTok,
+    canvas: mainCanvas,
+    sfx,
+    bgm,
+    getQueryParam,
+    getSize() {
+      return { width: screenWidth, height: screenHeight, pixelRatio };
+    },
+    createOffscreenCanvas,
+    createImage,
+    onPointerDown(fn) { pointerHandlers.down.push(fn); },
+    onPointerMove(fn) { pointerHandlers.move.push(fn); },
+    onPointerUp(fn) { pointerHandlers.up.push(fn); },
+    onShow(fn) { lifecycleHandlers.show.push(fn); },
+    onHide(fn) { lifecycleHandlers.hide.push(fn); },
+    isKeyDown(code) { return keysDown.has(code); },
+    login,
+    httpRequest,
+    connectSocket,
+    requestFrame(cb) {
+      if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(cb);
+      return setTimeout(() => cb(Date.now()), 16);
+    },
+    vibrate(type = 'light') {
+      if (isTikTok && tt.vibrateShort) {
+        try { tt.vibrateShort({ type }); } catch {}
+      } else if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(type === 'heavy' ? 40 : 18); } catch {}
+      }
+    },
+    loadJSON(key, fallback) {
+      try {
+        const raw = isTikTok && tt.getStorageSync
+          ? tt.getStorageSync(key)
+          : globalThis.localStorage?.getItem(key);
+        if (!raw) return fallback;
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+      } catch {
+        return fallback;
+      }
+    },
+    saveJSON(key, value) {
+      try {
+        const raw = JSON.stringify(value);
+        if (isTikTok && tt.setStorageSync) {
+          tt.setStorageSync(key, raw);
+        } else {
+          globalThis.localStorage?.setItem(key, raw);
+        }
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+  };
+}

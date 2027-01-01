@@ -1,0 +1,2462 @@
+/**
+ * Core 2D Pixel Chibi Fishing Engine & Canvas 2D UI
+ * Powered by authentic 16-bit Pixel-Art PNG Sprite Sheets (animated player, NPCs, island buildings, 12 fish, coastal sky).
+ * Pure Canvas 2D rendering (zero DOM/HTML UI) for seamless TikTok Mini Games compatibility.
+ */
+
+import { WORLD, RODS, FISH_SPECIES, RARITIES, HANGOUT_PEERS } from './data.js';
+import { createSpriteBank, PLAYER_FRAMES } from './sprites.js';
+import { createGameState } from './state.js';
+import { createNetworkManager } from './network.js';
+
+const FONT_FAMILY = 'monospace';
+const WALK_CYCLE = [PLAYER_FRAMES.WALK_1, PLAYER_FRAMES.WALK_2, PLAYER_FRAMES.WALK_3, PLAYER_FRAMES.WALK_2];
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function hitRect(px, py, r) {
+  return r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function formatNum(n) {
+  return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function createGameEngine(platform) {
+  const ctx = platform.canvas.getContext('2d');
+  const sprites = createSpriteBank(platform);
+  const store = createGameState(platform);
+
+  // Runtime scene state
+  let time = 0;
+  let lastTs = 0;
+  let activeModal = store.state.characterChosen ? null : 'charSelect'; // null | 'charSelect' | 'profile' | 'bucket' | 'shop' | 'collection' | 'leaderboard' | 'catch'
+  let pendingCharId = store.state.characterId || 'boy';
+  let leaderboardTab = 'friends';
+  let modalScroll = 0;
+  let modalMaxScroll = 0;
+
+  // Daytime Lighting & Shadow Configuration (permanent sunny coastal daytime)
+  const lightState = {
+    lamp: 0.24,
+    shadowOffsetX: -12,
+    shadowAlpha: 0.31,
+  };
+  let stringLightBulbs = [];
+
+  // Player world & animation state
+  const player = {
+    x: WORLD.defaultPlayerX,
+    facing: 1, // 1 = right, -1 = left
+    speed: 162,
+    walkTargetX: null,
+    arrivalModal: null,
+    isWalking: false,
+    walkAnim: 0,
+    dustTimer: 0,
+    happyTimer: 0, // plays starry-eyed victory jump pose after catching a fish!
+  };
+
+  let camX = 0;
+  let camInitialized = false;
+
+  // Touch/Pointer & Walk Hold Controls
+  let isHolding = false;
+  let holdMoveDir = 0;
+  let dragStartY = 0;
+  let dragStartScroll = 0;
+  let wasDragging = false;
+
+  let buttons = [];
+  let moveRects = { left: null, right: null };
+  let worldHotspots = { rodShop: null, fishShop: null };
+
+  // Fishing state machine: 'idle' | 'casting' | 'waiting' | 'bite' | 'reeling'
+  const fishing = {
+    phase: 'idle',
+    timer: 0,
+    waitDuration: 2.0,
+    biteWindow: 1.9,
+    castProgress: 0,
+    bobberStartX: 0,
+    bobberStartY: 0,
+    bobberX: 0,
+    bobberY: 0,
+    targetX: 0,
+    targetY: 0,
+    hooked: null,
+    lastCatchResult: null,
+    zonePos: 0.5,
+    zoneVel: 0,
+    zoneSize: 0.34,
+    fishPos: 0.5,
+    fishVel: 0,
+    fishTarget: 0.5,
+    fishRetargetTimer: 1.25,
+    progress: 0.36,
+  };
+
+  // Real-time Multiplayer & Live Leaderboard Manager (auto-falls back offline if no server running)
+  const net = createNetworkManager(platform, store, {
+    getLocalState: () => ({
+      x: player.x,
+      facing: player.facing,
+      isWalking: player.isWalking,
+      fishingPhase: fishing.phase,
+      bobberX: fishing.bobberX,
+      bobberY: fishing.bobberY,
+    }),
+    onToast: (text, color) => {
+      const { width } = platform.getSize();
+      addFloatText(width * 0.5, 118, text, color || '#fef08a');
+    },
+  });
+
+  // Visual effects & ambient wildlife
+  const ripples = [];
+  const particles = [];
+  const floatTexts = [];
+  const seagulls = [
+    { x: 160, yRatio: 0.16, speed: 20, phase: 0.2 },
+    { x: 640, yRatio: 0.13, speed: 17, phase: 2.1 },
+    { x: 920, yRatio: 0.21, speed: 23, phase: 4.0 },
+  ];
+  const seaShadows = [
+    { x: 590, yRatio: 0.69, dir: 1, speed: 22, size: 18 },
+    { x: 840, yRatio: 0.76, dir: -1, speed: 18, size: 24 },
+    { x: 700, yRatio: 0.83, dir: 1, speed: 15, size: 16 },
+    { x: 930, yRatio: 0.72, dir: -1, speed: 20, size: 14 },
+    { x: 380, yRatio: 0.80, dir: 1, speed: 14, size: 15 },
+  ];
+  const seaBubbles = Array.from({ length: 12 }, (_, i) => ({
+    x: 80 + i * 86,
+    yOff: Math.random(),
+    speed: 0.08 + Math.random() * 0.08,
+    size: i % 3 === 0 ? 4 : 3,
+  }));
+  const peers = HANGOUT_PEERS.map((p) => ({
+    ...p,
+    npcKey: p.id === 'peer_mika' ? 'mika' : 'raka',
+    bubbleTimer: 2.5 + Math.random() * 5,
+    bubbleDuration: 0,
+    bubbleSpecies: null,
+  }));
+
+  function getLayoutMetrics(height) {
+    const horizonY = Math.round(height * 0.50);
+    const pierY = Math.round(height * 0.54);
+    return { horizonY, pierY };
+  }
+
+  function isAtFishShop() {
+    return Math.abs(player.x - WORLD.fishShopX) <= WORLD.interactRadius;
+  }
+
+  function isAtRodShop() {
+    return Math.abs(player.x - WORLD.rodShopX) <= WORLD.interactRadius;
+  }
+
+  function isOnPier() {
+    return player.x >= WORLD.pierStartX + 16;
+  }
+
+  function walkTo(targetX, openModalOnArrival = null) {
+    if (fishing.phase !== 'idle') return;
+    player.walkTargetX = clamp(targetX, WORLD.minX, WORLD.maxX);
+    player.arrivalModal = openModalOnArrival;
+  }
+
+  function spawnRipple(worldX, y, maxR = 26) {
+    ripples.push({ x: worldX, y, r: 4, maxR, alpha: 0.9 });
+  }
+
+  function spawnSplash(worldX, y, count = 10, color = '#e0f2fe') {
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * (0.15 + Math.random() * 0.7);
+      const spd = 40 + Math.random() * 75;
+      particles.push({
+        x: worldX,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 18,
+        size: 3 + Math.floor(Math.random() * 3),
+        color,
+        life: 0.5 + Math.random() * 0.35,
+        maxLife: 0.85,
+        gravity: 210,
+      });
+    }
+  }
+
+  function spawnDust(worldX, y, dir) {
+    particles.push({
+      x: worldX,
+      y,
+      vx: -dir * (14 + Math.random() * 18),
+      vy: -14 - Math.random() * 14,
+      size: 3,
+      color: player.x < WORLD.islandEndX ? '#fde68a' : '#d6d3d1',
+      life: 0.32,
+      maxLife: 0.32,
+      gravity: 40,
+    });
+  }
+
+  function spawnCelebration(worldX, y, rarityColor) {
+    const colors = [rarityColor, '#fef08a', '#ffffff', '#38bdf8'];
+    for (let i = 0; i < 28; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 50 + Math.random() * 135;
+      particles.push({
+        x: worldX,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        size: 4 + Math.floor(Math.random() * 3),
+        color: colors[i % colors.length],
+        life: 0.8 + Math.random() * 0.5,
+        maxLife: 1.3,
+        gravity: 160,
+      });
+    }
+  }
+
+  function addFloatText(screenX, screenY, text, color = '#fef08a') {
+    floatTexts.push({ x: screenX, y: screenY, text, color, life: 1.45, maxLife: 1.45 });
+  }
+
+  function startCast() {
+    if (activeModal || fishing.phase !== 'idle') return;
+    if (!isOnPier()) {
+      walkTo(WORLD.defaultPlayerX);
+      return;
+    }
+    const { height } = platform.getSize();
+    const { pierY } = getLayoutMetrics(height);
+    const rod = store.getEquippedRod();
+
+    player.walkTargetX = null;
+    player.arrivalModal = null;
+    player.isWalking = false;
+    player.happyTimer = 0;
+
+    fishing.phase = 'casting';
+    fishing.castProgress = 0;
+    fishing.bobberStartX = player.x + player.facing * 32;
+    fishing.bobberStartY = pierY - 36;
+    fishing.targetX = clamp(player.x + (Math.random() * 76 - 38), WORLD.pierStartX + 42, WORLD.pierEndX - 18);
+    fishing.targetY = clamp(pierY + 95 + Math.random() * 58, pierY + 75, height - 185);
+    fishing.bobberX = fishing.bobberStartX;
+    fishing.bobberY = fishing.bobberStartY;
+    fishing.waitDuration = (1.2 + Math.random() * 1.7) / rod.biteSpeed;
+    fishing.timer = 0;
+    fishing.hooked = null;
+
+    platform.sfx.playCast();
+    platform.vibrate('light');
+  }
+
+  function cancelFishing() {
+    fishing.phase = 'idle';
+    fishing.hooked = null;
+    platform.sfx.playClick();
+  }
+
+  function triggerHook() {
+    if (fishing.phase !== 'bite') return;
+    const rod = store.getEquippedRod();
+    const caught = store.rollFish();
+    const rarity = RARITIES[caught.species.rarity];
+
+    fishing.hooked = caught;
+    fishing.phase = 'reeling';
+    fishing.zoneSize = clamp(rod.zoneSize - caught.species.difficulty * 0.06, 0.22, 0.46);
+    fishing.zonePos = 0.5;
+    fishing.zoneVel = 0;
+    fishing.fishPos = 0.5;
+    fishing.fishVel = 0;
+    fishing.fishTarget = 0.34 + Math.random() * 0.32;
+    fishing.fishRetargetTimer = 1.25;
+    fishing.progress = clamp(0.38 - (rarity.order - 1) * 0.035, 0.20, 0.38);
+
+    spawnSplash(fishing.bobberX, fishing.bobberY, 14, rarity.color);
+    spawnRipple(fishing.bobberX, fishing.bobberY, 38);
+    platform.sfx.playClick();
+    platform.vibrate(rarity.order >= 4 ? 'heavy' : 'medium');
+  }
+
+  function completeCatch() {
+    const caught = fishing.hooked;
+    const { width, height } = platform.getSize();
+    const result = store.recordCatch(caught);
+    fishing.lastCatchResult = { caught, ...result };
+    fishing.phase = 'idle';
+    fishing.hooked = null;
+    player.happyTimer = 2.6;
+    activeModal = 'catch';
+    modalScroll = 0;
+
+    const rarity = RARITIES[caught.species.rarity];
+    net.sendCatch(caught);
+    spawnCelebration(player.x, height * 0.46, rarity.color);
+    addFloatText(width * 0.5, height * 0.36, `+${caught.points} POIN`, '#fef08a');
+    platform.sfx.playCatch(rarity.order >= 3);
+    platform.vibrate('heavy');
+  }
+
+  function failCatch(reasonText = 'Ikan lepas!') {
+    const { width, height } = platform.getSize();
+    const sx = clamp((fishing.bobberX || player.x) - camX, 60, width - 60);
+    addFloatText(sx, (fishing.bobberY || height * 0.68) - 18, reasonText, '#fb7185');
+    spawnSplash(fishing.bobberX || player.x, fishing.bobberY || height * 0.68, 8, '#94a3b8');
+    fishing.phase = 'idle';
+    fishing.hooked = null;
+    platform.sfx.playFail();
+    platform.vibrate('light');
+  }
+
+  function update(dt) {
+    time += dt;
+    const { width, height } = platform.getSize();
+    const { pierY } = getLayoutMetrics(height);
+
+    if (player.happyTimer > 0 && activeModal !== 'catch') {
+      player.happyTimer = Math.max(0, player.happyTimer - dt);
+    }
+
+    // 1. Player Walking
+    if (!activeModal && fishing.phase === 'idle') {
+      let manualDir = holdMoveDir;
+      if (platform.isKeyDown('ArrowLeft') || platform.isKeyDown('KeyA')) manualDir = -1;
+      if (platform.isKeyDown('ArrowRight') || platform.isKeyDown('KeyD')) manualDir = 1;
+
+      if (manualDir !== 0) {
+        player.walkTargetX = null;
+        player.arrivalModal = null;
+        player.happyTimer = 0;
+        player.facing = manualDir;
+        player.x = clamp(player.x + manualDir * player.speed * dt, WORLD.minX, WORLD.maxX);
+        player.isWalking = true;
+      } else if (player.walkTargetX !== null) {
+        player.happyTimer = 0;
+        const diff = player.walkTargetX - player.x;
+        if (Math.abs(diff) <= 4) {
+          player.x = player.walkTargetX;
+          player.walkTargetX = null;
+          player.isWalking = false;
+          if (player.arrivalModal) {
+            activeModal = player.arrivalModal;
+            modalScroll = 0;
+            player.arrivalModal = null;
+            platform.sfx.playClick();
+          }
+        } else {
+          const dir = Math.sign(diff);
+          player.facing = dir;
+          player.x = clamp(player.x + dir * Math.min(Math.abs(diff), player.speed * dt), WORLD.minX, WORLD.maxX);
+          player.isWalking = true;
+        }
+      } else {
+        player.isWalking = false;
+      }
+
+      if (player.isWalking) {
+        player.walkAnim += dt * 8.5;
+        player.dustTimer -= dt;
+        if (player.dustTimer <= 0) {
+          spawnDust(player.x, pierY + 2, player.facing);
+          player.dustTimer = 0.21;
+        }
+      } else {
+        player.walkAnim = 0;
+      }
+    } else {
+      player.isWalking = false;
+    }
+
+    // 2. Smooth Horizontal Camera
+    const maxCamX = Math.max(0, WORLD.width - width);
+    const desiredCamX = clamp(player.x - width * 0.5, 0, maxCamX);
+    if (!camInitialized) {
+      camX = desiredCamX;
+      camInitialized = true;
+    } else {
+      camX = lerp(camX, desiredCamX, Math.min(1, dt * 7.5));
+    }
+
+    // 3. Seagulls, Sea Shadows, Bubbles
+    for (const g of seagulls) {
+      g.x += g.speed * dt;
+      if (g.x > WORLD.width + 60) g.x = -60;
+    }
+    for (const s of seaShadows) {
+      s.x += s.dir * s.speed * dt;
+      if (s.x > WORLD.width - 20) { s.x = WORLD.width - 20; s.dir = -1; }
+      if (s.x < 120) { s.x = 120; s.dir = 1; }
+    }
+    for (const b of seaBubbles) {
+      b.yOff -= b.speed * dt;
+      if (b.yOff < 0) b.yOff = 1;
+    }
+
+    // 4. Hangout Peers catching fish & Live Multiplayer Sync
+    net.update(dt);
+    net.sendLocalState({
+      x: player.x,
+      facing: player.facing,
+      isWalking: player.isWalking,
+      fishingPhase: fishing.phase,
+      bobberX: fishing.bobberX,
+      bobberY: fishing.bobberY,
+    });
+
+    for (const peer of peers) {
+      if (peer.bubbleDuration > 0) {
+        peer.bubbleDuration -= dt;
+      } else {
+        peer.bubbleTimer -= dt;
+        if (peer.bubbleTimer <= 0) {
+          peer.bubbleSpecies = FISH_SPECIES[Math.floor(Math.random() * 6)];
+          peer.bubbleDuration = 3.5;
+          peer.bubbleTimer = 5.5 + Math.random() * 7.0;
+          spawnRipple(peer.worldX, pierY + 95, 22);
+        }
+      }
+    }
+
+    // 5. Fishing State Machine
+    if (fishing.phase === 'casting') {
+      fishing.castProgress += dt * 2.3;
+      const t = clamp(fishing.castProgress, 0, 1);
+      fishing.bobberX = lerp(fishing.bobberStartX, fishing.targetX, t);
+      const arc = Math.sin(t * Math.PI) * 72;
+      fishing.bobberY = lerp(fishing.bobberStartY, fishing.targetY, t) - arc;
+      if (t >= 1) {
+        fishing.phase = 'waiting';
+        fishing.timer = 0;
+        spawnSplash(fishing.targetX, fishing.targetY, 10);
+        spawnRipple(fishing.targetX, fishing.targetY, 32);
+      }
+    } else if (fishing.phase === 'waiting') {
+      fishing.timer += dt;
+      if (Math.random() < dt * 1.4) {
+        spawnRipple(fishing.targetX, fishing.targetY, 22);
+      }
+      if (fishing.timer >= fishing.waitDuration) {
+        fishing.phase = 'bite';
+        fishing.timer = 0;
+        spawnSplash(fishing.targetX, fishing.targetY, 12, '#fef08a');
+        spawnRipple(fishing.targetX, fishing.targetY, 36);
+        platform.sfx.playBite();
+        platform.vibrate('medium');
+      }
+    } else if (fishing.phase === 'bite') {
+      fishing.timer += dt;
+      if (Math.random() < dt * 6) {
+        spawnRipple(fishing.targetX, fishing.targetY, 28);
+      }
+      if (fishing.timer >= fishing.biteWindow) {
+        failCatch('Terlambat tarik!');
+      }
+    } else if (fishing.phase === 'reeling' && fishing.hooked) {
+      const rod = store.getEquippedRod();
+      const diff = fishing.hooked.species.difficulty;
+      const rarity = RARITIES[fishing.hooked.species.rarity];
+
+      const holdActive = isHolding || platform.isKeyDown('Space');
+      const heavyDrag = 1 - rarity.weightPull * 0.45;
+      const accel = holdActive ? (1.42 * heavyDrag) : (-1.26 - rarity.weightPull * 0.25);
+      const maxZoneVel = 0.72 * (1 - rarity.weightPull * 0.22);
+
+      fishing.zoneVel = clamp(fishing.zoneVel + accel * dt, -maxZoneVel, maxZoneVel);
+      if ((holdActive && fishing.zoneVel < 0) || (!holdActive && fishing.zoneVel > 0)) {
+        fishing.zoneVel *= Math.max(0, 1 - dt * 5.0);
+      }
+      fishing.zonePos += fishing.zoneVel * dt;
+
+      const halfZone = fishing.zoneSize * 0.5;
+      if (fishing.zonePos < halfZone) {
+        fishing.zonePos = halfZone;
+        fishing.zoneVel = 0;
+      } else if (fishing.zonePos > 1 - halfZone) {
+        fishing.zonePos = 1 - halfZone;
+        fishing.zoneVel = 0;
+      }
+
+      fishing.fishRetargetTimer -= dt;
+      if (fishing.fishRetargetTimer <= 0) {
+        const span = 0.22 + diff * 0.34;
+        const step = (Math.random() * 2 - 1) * span;
+        fishing.fishTarget = clamp(fishing.fishPos + step, 0.10, 0.90);
+        if (Math.abs(fishing.fishTarget - fishing.fishPos) < 0.10) {
+          fishing.fishTarget = fishing.fishPos > 0.5 ? 0.25 : 0.75;
+        }
+        fishing.fishRetargetTimer = clamp(1.55 - diff * 0.60 + Math.random() * 0.55, 0.80, 2.0);
+      }
+
+      const maxFishSpeed = 0.15 + diff * 0.27;
+      const desiredVel = clamp((fishing.fishTarget - fishing.fishPos) * 2.0, -maxFishSpeed, maxFishSpeed);
+      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * 3.6));
+      fishing.fishPos = clamp(fishing.fishPos + fishing.fishVel * dt, 0.08, 0.92);
+
+      const inZone = Math.abs(fishing.fishPos - fishing.zonePos) <= halfZone + 0.03;
+      const fillRate = (rod.catchPower + 0.04) * rarity.fillMult;
+      const drainRate = (0.075 + diff * 0.05) * rarity.drainMult;
+
+      if (inZone) {
+        fishing.progress += fillRate * dt;
+      } else {
+        fishing.progress -= drainRate * dt;
+      }
+
+      const struggleAmp = 2.5 + rarity.order * 1.1;
+      fishing.bobberX = fishing.targetX + (fishing.fishPos - 0.5) * 40;
+      fishing.bobberY = fishing.targetY + Math.sin(time * (15 + rarity.order * 2)) * struggleAmp;
+      if (Math.random() < dt * (4 + rarity.order * 1.5)) {
+        spawnSplash(fishing.bobberX, fishing.bobberY, 2, rarity.order >= 4 ? rarity.color : '#e0f2fe');
+      }
+
+      if (fishing.progress >= 1) {
+        completeCatch();
+      } else if (fishing.progress <= 0) {
+        failCatch('Ikan terlalu berat! Lepas!');
+      }
+    }
+
+    // 6. Ripples, Particles, Float Texts
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i];
+      rp.r += dt * 30;
+      rp.alpha = Math.max(0, 1 - rp.r / rp.maxR);
+      if (rp.r >= rp.maxR) ripples.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.life -= dt;
+      pt.vy += pt.gravity * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    for (let i = floatTexts.length - 1; i >= 0; i--) {
+      const ft = floatTexts[i];
+      ft.life -= dt;
+      ft.y -= dt * 32;
+      if (ft.life <= 0) floatTexts.splice(i, 1);
+    }
+  }
+
+  // Drawing Helpers
+  function drawPixelBox(x, y, w, h, fill, border = '#0f172a', innerHighlight = null) {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+
+    ctx.fillStyle = border;
+    ctx.fillRect(rx - 2, ry, rw + 4, rh);
+    ctx.fillRect(rx, ry - 2, rw, rh + 4);
+
+    ctx.fillStyle = fill;
+    ctx.fillRect(rx, ry, rw, rh);
+
+    if (innerHighlight) {
+      ctx.fillStyle = innerHighlight;
+      ctx.fillRect(rx + 2, ry + 2, rw - 4, 3);
+    }
+  }
+
+  function registerButton(id, x, y, w, h, onClick) {
+    buttons.push({ id, x, y, w, h, onClick });
+  }
+
+  function drawPixelButton(id, x, y, w, h, label, {
+    fill = '#2563eb',
+    border = '#0f172a',
+    highlight = '#60a5fa',
+    textColor = '#ffffff',
+    fontSize = 14,
+    subLabel = null,
+    onClick = null,
+  } = {}) {
+    drawPixelBox(x, y, w, h, fill, border, highlight);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(Math.round(x), Math.round(y + h - 4), Math.round(w), 4);
+
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${fontSize}px ${FONT_FAMILY}`;
+    if (subLabel) {
+      ctx.fillText(label, x + w / 2, y + h / 2 - 7);
+      ctx.font = `bold ${Math.max(10, fontSize - 3)}px ${FONT_FAMILY}`;
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(subLabel, x + w / 2, y + h / 2 + 10);
+    } else {
+      ctx.fillText(label, x + w / 2, y + h / 2);
+    }
+
+    if (onClick) {
+      registerButton(id, x, y, w, h, onClick);
+    }
+  }
+
+  // Soft Feathered Elliptical Ground Shadow (Core + Penumbra + Directional Cast)
+  function drawSoftShadow(cx, cy, rx, ry, alphaMult = 1.0, castScale = 1.0) {
+    const a = lightState.shadowAlpha * alphaMult;
+    const skewX = lightState.shadowOffsetX * castScale;
+    ctx.save();
+    // Outer soft directional cast shadow
+    ctx.fillStyle = `rgba(12, 20, 38, ${(a * 0.48).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(cx + skewX * 0.55), Math.round(cy + 1), Math.max(4, rx * 1.18), Math.max(2, ry * 1.15), 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Tight dark contact occlusion shadow right under feet/base
+    ctx.fillStyle = `rgba(8, 14, 28, ${(a * 0.92).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(cx), Math.round(cy), Math.max(3, rx * 0.84), Math.max(2, ry * 0.78), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Additive Warm/Colored Radial Glow Helper
+  function drawRadialGlow(x, y, radius, innerRgba, midRgba) {
+    if (radius <= 2) return;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, radius);
+    g.addColorStop(0, innerRgba);
+    g.addColorStop(0.45, midRgba);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawStringLights(x1World, y1, x2World, y2, bulbCount = 6) {
+    const x1 = x1World - camX;
+    const x2 = x2World - camX;
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    const midX = (x1 + x2) / 2;
+    const midY = (y1 + y2) / 2 + 16;
+    ctx.quadraticCurveTo(midX, midY, x2, y2);
+    ctx.stroke();
+
+    const colors = [
+      { hex: '#fde047', rgb: '253, 224, 71' },
+      { hex: '#fb923c', rgb: '251, 146, 60' },
+      { hex: '#38bdf8', rgb: '56, 189, 248' },
+      { hex: '#f472b6', rgb: '244, 114, 182' },
+    ];
+    for (let i = 1; i < bulbCount; i++) {
+      const t = i / bulbCount;
+      const omt = 1 - t;
+      const bx = omt * omt * x1 + 2 * omt * t * midX + t * t * x2;
+      const by = omt * omt * y1 + 2 * omt * t * midY + t * t * y2;
+      const col = colors[i % colors.length];
+      ctx.fillStyle = col.hex;
+      ctx.fillRect(Math.round(bx - 2), Math.round(by), 5, 5);
+      stringLightBulbs.push({ x: bx, y: by + 2, rgb: col.rgb, phase: i * 0.9 });
+    }
+  }
+
+  function drawDockedBoat(worldX, waterY) {
+    const sx = Math.round(worldX - camX);
+    if (sx < -90 || sx > platform.getSize().width + 90) return;
+    const bob = Math.round(Math.sin(time * 2.2) * 3);
+    const by = waterY + bob;
+
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(sx - 34, by, 68, 12);
+    ctx.fillRect(sx - 26, by + 10, 52, 8);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(sx - 30, by + 2, 60, 8);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(sx - 22, by + 10, 44, 5);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(sx - 32, by, 64, 3);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(sx - 10, by - 2, 20, 4);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    ctx.fillRect(sx - 32, by + 17, 64, 3);
+  }
+
+  function drawPNGShop({ worldX, groundY, buildingKey, npcKey, title, keeperName, accent, isRodShop, isNear }) {
+    const sx = Math.round(worldX - camX);
+    const bSize = isRodShop ? 256 : 264;
+
+    const box = { x: sx - bSize / 2 + 12, y: groundY - bSize + 20, w: bSize - 24, h: bSize - 10 };
+    if (isRodShop) worldHotspots.rodShop = box;
+    else worldHotspots.fishShop = box;
+
+    if (sx < -280 || sx > platform.getSize().width + 280) return;
+
+    // Grounded soft directional cast shadow under building
+    drawSoftShadow(sx, groundY + 4, bSize * 0.44, 13, 1.15, 1.5);
+
+    // Draw scaled-up crisp PNG pixel-art building!
+    sprites.drawBuilding(ctx, buildingKey, sx, groundY + 8, bSize);
+
+    // Draw scaled-up PNG chibi shopkeeper (proportional to player!)
+    const keeperX = isRodShop ? sx + 66 : sx - 62;
+    const kBob = Math.round(Math.sin(time * 2.5 + worldX) * 1.5);
+    const kSize = 84;
+    drawSoftShadow(keeperX, groundY + 7, 22, 6, 1.0, 0.65);
+    sprites.drawNPC(ctx, npcKey, keeperX, groundY + 10 + kBob, kSize, !isRodShop);
+
+    // Wooden Name Sign above building
+    const signY = groundY - bSize + 26;
+    drawPixelBox(sx - 60, signY, 120, 23, 'rgba(15, 23, 42, 0.88)', accent);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, sx, signY + 12);
+
+    // Keeper Tag
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+    ctx.fillRect(keeperX - 30, groundY - kSize - 4 + kBob, 60, 14);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillText(keeperName, keeperX, groundY - kSize + 4 + kBob);
+
+    // Interactive bounce prompt when player stands nearby
+    if (isNear && fishing.phase === 'idle') {
+      const bounce = Math.round(Math.sin(time * 7) * 4);
+      drawPixelBox(sx - 54, signY - 30 + bounce, 108, 22, accent, '#0f172a');
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText(isRodShop ? '▼ BUKA TOKO' : '▼ JUAL IKAN', sx, signY - 19 + bounce);
+    }
+  }
+
+  function getPlayerFrame() {
+    if (activeModal === 'catch' || player.happyTimer > 0) {
+      return PLAYER_FRAMES.HAPPY;
+    }
+    if (fishing.phase === 'casting') {
+      return PLAYER_FRAMES.CAST;
+    }
+    if (fishing.phase === 'reeling') {
+      return PLAYER_FRAMES.REEL;
+    }
+    if (fishing.phase === 'bite') {
+      return PLAYER_FRAMES.CAST;
+    }
+    if (player.isWalking) {
+      return WALK_CYCLE[Math.floor(player.walkAnim) % WALK_CYCLE.length];
+    }
+    // Gentle idle breathing + occasional cute blink smile
+    const blinkCycle = time % 3.6;
+    return blinkCycle > 3.25 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
+  }
+
+  function drawAtmosphericLighting(width, height, horizonY, pierY) {
+    const { lamp } = lightState;
+
+    // 1. Subtle Daytime Warm Glow Pools (Lanterns, Windows, String Lights & Ocean Glints — no diagonal sunbeam lines)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Lighthouse soft warm dome glow
+    const lhX = 70 - camX;
+    const lhY = pierY - 210;
+    drawRadialGlow(lhX, lhY, 44, 'rgba(254, 240, 138, 0.28)', 'rgba(251, 191, 36, 0.09)');
+
+    // Toko Joran warm window & cozy counter glow
+    const rodShopSX = WORLD.rodShopX - camX;
+    if (rodShopSX > -180 && rodShopSX < width + 180) {
+      drawRadialGlow(rodShopSX + 12, pierY - 126, 36, 'rgba(253, 224, 71, 0.24)', 'rgba(251, 146, 60, 0.07)');
+      drawRadialGlow(rodShopSX + 14, pierY - 48, 52, 'rgba(253, 186, 116, 0.15)', 'rgba(234, 88, 12, 0.04)');
+    }
+
+    // Pasar Ikan subtle warm lantern highlight
+    const fishShopSX = WORLD.fishShopX - camX;
+    if (fishShopSX > -180 && fishShopSX < width + 180) {
+      drawRadialGlow(fishShopSX - 10, pierY - 56, 52, 'rgba(254, 240, 138, 0.14)', 'rgba(56, 189, 248, 0.04)');
+    }
+
+    // Hanging String-Light Bulbs gentle halos
+    for (const bulb of stringLightBulbs) {
+      if (bulb.x < -40 || bulb.x > width + 40) continue;
+      const flicker = 0.90 + 0.10 * Math.sin(time * 5 + bulb.phase);
+      drawRadialGlow(bulb.x, bulb.y, 16 * flicker, `rgba(${bulb.rgb}, 0.24)`, `rgba(${bulb.rgb}, 0.07)`);
+    }
+
+    // Pier Harbor Lantern subtle warm glow (no stacked horizontal bar streaks!)
+    const pierLanternX = WORLD.pierStartX + 54 - camX;
+    const pierLanternY = pierY - 64;
+    if (pierLanternX > -160 && pierLanternX < width + 160) {
+      const lFlicker = 0.94 + 0.06 * Math.sin(time * 7.5);
+      drawRadialGlow(pierLanternX, pierLanternY, 46 * lFlicker, 'rgba(254, 240, 138, 0.28)', 'rgba(245, 158, 11, 0.08)');
+    }
+
+    // Bobber Bite / Rare Fish Glow highlight in water
+    if (fishing.phase !== 'idle') {
+      const bx = fishing.bobberX - camX;
+      const by = fishing.bobberY;
+      const isRareReel = fishing.phase === 'reeling' && fishing.hooked && RARITIES[fishing.hooked.species.rarity].order >= 3;
+      if (fishing.phase === 'bite' || isRareReel) {
+        drawRadialGlow(bx, by, isRareReel ? 46 : 34, 'rgba(253, 224, 71, 0.42)', 'rgba(56, 189, 248, 0.14)');
+      }
+    }
+
+    ctx.restore();
+
+    // 2. Subtle Soft Edge Vignette for depth
+    const vig = ctx.createRadialGradient(width * 0.5, height * 0.48, width * 0.38, width * 0.5, height * 0.5, Math.max(width, height) * 0.78);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, 'rgba(6, 12, 28, 0.15)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  function drawScene(width, height) {
+    stringLightBulbs = [];
+    const { horizonY, pierY } = getLayoutMetrics(height);
+    const islandGroundY = pierY;
+
+    // 1. REAL PIXEL-ART COASTAL SKY & DISTANT ISLANDS PNG!
+    const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width);
+    if (!drewSky) {
+      const skyBands = ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
+      const bandH = Math.ceil(horizonY / skyBands.length);
+      skyBands.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(0, i * bandH, width, bandH + 1);
+      });
+    }
+
+    // Animated Gliding Pixel Seagulls over the sky
+    for (const g of seagulls) {
+      const gx = Math.round(g.x - camX * 0.45);
+      if (gx < -20 || gx > width + 20) continue;
+      const gy = Math.round(g.yRatio * height + Math.sin(time * 2 + g.phase) * 4);
+      const wingUp = Math.sin(time * 7 + g.phase) > 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(gx, gy, 4, 3);
+      ctx.fillRect(gx - 5, wingUp ? gy - 3 : gy + 1, 5, 2);
+      ctx.fillRect(gx + 4, wingUp ? gy - 3 : gy + 1, 5, 2);
+    }
+
+    // 2. DEEP RICH PIXEL OCEAN (blends seamlessly right from the sky PNG horizon!)
+    const waterH = height - horizonY;
+    const waterBands = ['rgba(2, 132, 199, 0.72)', '#0369a1', '#075985', '#0c4a6e', '#082f49'];
+    const wBandH = Math.ceil(waterH / waterBands.length);
+    waterBands.forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(0, horizonY + i * wBandH, width, wBandH + 1);
+    });
+
+    // Shimmering ocean waves
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.34)';
+    for (let row = 0; row < 9; row++) {
+      const wy = horizonY + 12 + row * Math.floor(waterH / 9);
+      const drift = Math.sin(time * 2 + row * 1.1) * 12;
+      for (let wx = 0; wx < WORLD.width; wx += 92) {
+        const sx = Math.round(wx + (row % 2) * 44 + drift - camX);
+        if (sx > -30 && sx < width + 30) {
+          ctx.fillRect(sx, wy, 24, 3);
+        }
+      }
+    }
+
+    // Swaying underwater seaweed silhouettes
+    const seaFloorY = height - 66;
+    for (let wx = 20; wx < WORLD.width; wx += 58) {
+      const sx = Math.round(wx - camX);
+      if (sx < -40 || sx > width + 40) continue;
+      const sway = Math.round(Math.sin(time * 2.2 + wx * 0.04) * 3);
+      const h = 22 + ((wx * 13) % 28);
+      ctx.fillStyle = '#064e3b';
+      ctx.fillRect(sx + sway, seaFloorY - h, 6, h);
+      ctx.fillRect(sx + 9 - sway, seaFloorY - Math.round(h * 0.7), 5, Math.round(h * 0.7));
+    }
+
+    // Rising bubbles & underwater fish shadows
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+    for (const b of seaBubbles) {
+      const bx = Math.round(b.x - camX + Math.sin(time * 3 + b.x) * 3);
+      const by = Math.round(pierY + 55 + b.yOff * (height - pierY - 125));
+      if (bx > -10 && bx < width + 10) ctx.fillRect(bx, by, b.size, b.size);
+    }
+
+    for (const s of seaShadows) {
+      const sx = Math.round(s.x - camX);
+      if (sx < -40 || sx > width + 40) continue;
+      const sy = Math.round(s.yRatio * height);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.fillRect(sx - s.size / 2, sy - 4, s.size, 8);
+      const tailX = s.dir > 0 ? sx - s.size / 2 - 5 : sx + s.size / 2;
+      ctx.fillRect(tailX, sy - 6, 5, 12);
+    }
+
+    // 3. GRAND TROPICAL PIXEL ISLAND — REAL 16-BIT PNG TERRAIN!
+    const islandDrawX = -24 - camX;
+    const islandDrawW = 735;
+    const islandDrawH = 200;
+    const islandTopY = islandGroundY - 96;
+
+    // Gentle animated sea foam along the PNG beach shoreline
+    const foamShift = Math.round(Math.sin(time * 2.4) * 3);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
+
+    const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH);
+    if (!drewIsland) {
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(Math.round(-camX), islandGroundY - 82, WORLD.islandEndX, 82);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(Math.round(-camX), islandGroundY, WORLD.islandEndX, 46);
+    }
+
+    // TALL REAL PNG TROPICAL PALM TREES framing the island (with soft grounded shadows!)
+    drawSoftShadow(124 - camX, islandGroundY + 3, 34, 8, 0.9, 1.3);
+    drawSoftShadow(370 - camX, islandGroundY - 6, 40, 9, 0.85, 1.4);
+    drawSoftShadow(606 - camX, islandGroundY + 5, 32, 8, 0.9, 1.3);
+    sprites.drawBuilding(ctx, 'palm', 124 - camX, islandGroundY + 2, 224, true, Math.sin(time * 1.4) * 0.022);
+    sprites.drawBuilding(ctx, 'palm', 370 - camX, islandGroundY - 8, 286, false, Math.sin(time * 1.6 + 1.5) * 0.020);
+    sprites.drawBuilding(ctx, 'palm', 606 - camX, islandGroundY + 4, 218, false, Math.sin(time * 1.5 + 3.0) * 0.022);
+
+    // TALL REAL PNG LIGHTHOUSE on left cliff (soft shadow; volumetric beam drawn in lighting pass!)
+    const lhX = Math.round(70 - camX);
+    drawSoftShadow(lhX, islandGroundY + 14, 58, 12, 1.0, 1.3);
+    sprites.drawBuilding(ctx, 'lighthouse', lhX, islandGroundY + 22, 276);
+
+    // Cozy Festive String Lights linking Lighthouse -> Toko Joran -> Pasar Ikan -> Pier Lantern!
+    drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5);
+    drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6);
+    drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6);
+
+    // SCALED-UP REAL PNG BUILDINGS + MATCHING-SCALE CHIBI SHOPKEEPERS!
+    drawPNGShop({
+      worldX: WORLD.rodShopX,
+      groundY: islandGroundY + 2,
+      buildingKey: 'rod_shop',
+      npcKey: 'pak_tono',
+      title: 'TOKO JORAN',
+      keeperName: 'Pak Tono',
+      accent: '#fb923c',
+      isRodShop: true,
+      isNear: isAtRodShop(),
+    });
+
+    drawPNGShop({
+      worldX: WORLD.fishShopX,
+      groundY: islandGroundY + 2,
+      buildingKey: 'fish_shop',
+      npcKey: 'bu_sari',
+      title: 'PASAR IKAN',
+      keeperName: 'Bu Sari',
+      accent: '#38bdf8',
+      isRodShop: false,
+      isNear: isAtFishShop(),
+    });
+
+    // REAL PNG WOODEN SIGNPOST at Island <-> Pier junction!
+    const signX = Math.round(WORLD.pierStartX - 24 - camX);
+    drawSoftShadow(signX, pierY + 12, 18, 5, 0.85, 0.8);
+    const drewSign = sprites.drawDockProp(ctx, 'signpost', signX, pierY + 14, 72);
+    if (!drewSign) {
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(signX - 2, pierY - 42, 5, 46);
+    }
+    drawPixelBox(signX - 44, pierY - 68, 88, 16, 'rgba(15, 23, 42, 0.82)', '#b45309');
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = `bold 9px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('◀ TOKO | DERMAGA ▶', signX, pierY - 60);
+
+    // 4. REAL 16-BIT PNG WOODEN PIER + UNDER-PIER WATER SHADOW + DOCK PROPS!
+    const pierDrawX = WORLD.pierStartX - camX;
+    const pierDrawW = WORLD.pierEndX - WORLD.pierStartX + 12;
+    const pierDrawH = 168;
+    const pierTopY = pierY - 94;
+
+    // Deep realistic cast shadow directly beneath the pier on the ocean water
+    const pierShade = ctx.createLinearGradient(0, pierY + 18, 0, pierY + 92);
+    pierShade.addColorStop(0, 'rgba(4, 15, 34, 0.48)');
+    pierShade.addColorStop(0.55, 'rgba(4, 15, 34, 0.22)');
+    pierShade.addColorStop(1, 'rgba(4, 15, 34, 0)');
+    ctx.fillStyle = pierShade;
+    ctx.fillRect(Math.round(pierDrawX + 4), pierY + 18, Math.round(pierDrawW - 8), 74);
+
+    // REAL PNG Wooden Rowboat gently bobbing beside the pier + water hull shadow
+    const boatX = Math.round(WORLD.pierStartX + 172 - camX);
+    const boatBob = Math.round(Math.sin(time * 2.1) * 3.5);
+    drawSoftShadow(boatX, pierY + 108 + boatBob, 48, 9, 0.9, 0.6);
+    const drewBoat = sprites.drawDockProp(ctx, 'boat', boatX, pierY + 116 + boatBob, 118);
+    if (!drewBoat) {
+      drawDockedBoat(WORLD.pierStartX + 172, pierY + 52);
+    } else {
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+      ctx.fillRect(boatX - 44, pierY + 106 + boatBob, 88, 3);
+    }
+
+    // REAL PNG Pier Deck (wooden planks, rope railing, mossy pilings, warm left lantern)
+    const drewPier = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, pierDrawW, pierDrawH);
+    if (!drewPier) {
+      drawPixelBox(pierDrawX, pierY, pierDrawW, 30, '#92400e', '#451a03', '#b45309');
+    }
+
+    // REAL PNG Bait Barrel, Metal Bucket & Rope prop resting on pier + soft shadow
+    drawSoftShadow(WORLD.pierStartX + 66 - camX, pierY + 12, 24, 6, 0.95, 0.7);
+    sprites.drawDockProp(ctx, 'barrel', WORLD.pierStartX + 66 - camX, pierY + 14, 58);
+
+    // Tap-to-walk destination marker
+    if (player.walkTargetX !== null && fishing.phase === 'idle') {
+      const tx = Math.round(player.walkTargetX - camX);
+      const bounce = Math.round(Math.sin(time * 10) * 3);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(tx - 6, pierY + 4 + bounce, 12, 4);
+      ctx.fillRect(tx - 3, pierY + 8 + bounce, 6, 3);
+    }
+
+    // 5. HANGOUT PEER CHIBIS ON PIER (Scaled up to match Player + Holding Real PNG Rods!)
+    for (const peer of peers) {
+      const px = Math.round(peer.worldX - camX);
+      if (px < -90 || px > width + 90) continue;
+
+      const bob = Math.round(Math.sin(time * 2.5 + peer.phaseOffset) * 1.5);
+      const footY = pierY + 12;
+      const peerSize = 82;
+
+      // Soft elliptical contact + cast shadow under peer
+      drawSoftShadow(px, pierY + 9, 22, 6, 1.0, 0.7);
+
+      sprites.drawNPC(ctx, peer.npcKey, px, footY + bob, peerSize, false);
+
+      // REAL PNG Fishing Rod in peer's hand + fishing line!
+      const peerRod = sprites.drawHeldRod(ctx, peer.rodId || 'carbon', px + 14, footY - 26 + bob, 66, 1, 0.08);
+
+      const peerBobberX = px + 26;
+      const peerBobberY = Math.round(pierY + 102 + Math.sin(time * 3 + peer.phaseOffset) * 3);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.58)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(peerRod.tipX, peerRod.tipY);
+      ctx.lineTo(peerBobberX, peerBobberY);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f87171';
+      ctx.fillRect(peerBobberX - 3, peerBobberY - 3, 6, 6);
+
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+      ctx.fillRect(px - 26, footY - peerSize - 10 + bob, 52, 14);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(peer.name, px, footY - peerSize - 2 + bob);
+
+      // Cute catch speech bubble with REAL PNG fish!
+      if (peer.bubbleDuration > 0 && peer.bubbleSpecies) {
+        const bx = px - 28;
+        const by = footY - peerSize - 52 + bob;
+        drawPixelBox(bx, by, 56, 36, '#ffffff', '#0f172a');
+        sprites.drawFish(ctx, peer.bubbleSpecies, bx + 28, by + 18, 42, 30);
+      }
+    }
+
+    // 5b. LIVE ONLINE MULTIPLAYER PLAYERS (Real-time WebSocket peers walking & fishing with you!)
+    const remotePlayers = net.getRemotePlayers();
+    for (const rp of remotePlayers) {
+      const rx = Math.round(rp.displayX - camX);
+      if (rx < -90 || rx > width + 90) continue;
+
+      const isRpHappy = rp.happyTimer > 0;
+      const isRpReeling = rp.fishingPhase === 'reeling';
+      const isRpCasting = rp.fishingPhase === 'casting' || rp.fishingPhase === 'bite';
+      const isRpMoving = rp.isWalking || Math.abs(rp.x - rp.displayX) > 2.5;
+      const rpFrame = isRpHappy
+        ? PLAYER_FRAMES.HAPPY
+        : isRpReeling
+          ? PLAYER_FRAMES.REEL
+          : isRpCasting
+            ? PLAYER_FRAMES.CAST
+            : isRpMoving
+              ? WALK_CYCLE[Math.floor(rp.walkAnim) % WALK_CYCLE.length]
+              : ((time + rp.phaseOffset) % 3.6) > 3.25
+                ? PLAYER_FRAMES.IDLE_2
+                : PLAYER_FRAMES.IDLE_1;
+
+      const rpBob = isRpHappy
+        ? -Math.abs(Math.round(Math.sin(time * 9) * 7))
+        : isRpMoving
+          ? -Math.abs(Math.round(Math.sin(rp.walkAnim * 2) * 3))
+          : Math.round(Math.sin(time * 2.8 + rp.phaseOffset) * 1.2);
+
+      const rpFootY = pierY + 12;
+      const rpSize = 78;
+      drawSoftShadow(rx, pierY + 9, 22, 6, 1.0, 0.72);
+      sprites.drawPlayer(ctx, rpFrame, rx, rpFootY + rpBob, rpSize, rp.facing < 0, rp.characterId);
+
+      // Remote player's real PNG rod & active fishing line!
+      if (!isRpHappy) {
+        const rpOnPier = rp.displayX >= WORLD.pierStartX + 16;
+        const rpHandX = rx + rp.facing * (isRpReeling ? 15 : 13);
+        const rpHandY = rpFootY - 24 + rpBob;
+        const rpAngle = isRpReeling ? -0.32 : isRpCasting ? 0.25 : rpOnPier ? 0.04 : -0.22;
+        const rpRod = sprites.drawHeldRod(ctx, rp.rodId || 'bamboo', rpHandX, rpHandY, rpOnPier ? 68 : 56, rp.facing, rpAngle);
+
+        if (rp.fishingPhase && rp.fishingPhase !== 'idle' && rp.bobberX > 0) {
+          const rbx = Math.round(rp.bobberX - camX);
+          const rby = Math.round(rp.bobberY || (pierY + 104));
+          ctx.strokeStyle = isRpReeling ? '#fde047' : 'rgba(248, 250, 252, 0.72)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(rpRod.tipX, rpRod.tipY);
+          ctx.quadraticCurveTo((rpRod.tipX + rbx) * 0.5, Math.max(rpRod.tipY, rby) - 18, rbx, rby);
+          ctx.stroke();
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(rbx - 4, rby - 4, 8, 5);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(rbx - 4, rby + 1, 8, 3);
+        }
+      }
+
+      // Online player name badge with green dot
+      const label = rp.name.length > 12 ? rp.name.slice(0, 11) + '…' : rp.name;
+      const tagW = Math.max(54, label.length * 7 + 18);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.fillRect(Math.round(rx - tagW / 2), rpFootY - rpSize - 15 + rpBob, tagW, 15);
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(Math.round(rx - tagW / 2 + 5), rpFootY - rpSize - 10 + rpBob, 5, 5);
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#a7f3d0';
+      ctx.fillText(label, Math.round(rx - tagW / 2 + 13), rpFootY - rpSize - 7 + rpBob);
+
+      // Catch speech bubble when remote player catches a fish!
+      if (rp.bubbleDuration > 0 && rp.bubbleSpecies) {
+        const bx = rx - 28;
+        const by = rpFootY - rpSize - 56 + rpBob;
+        drawPixelBox(bx, by, 56, 36, '#ffffff', '#0f172a');
+        sprites.drawFish(ctx, rp.bubbleSpecies, bx + 28, by + 18, 42, 30);
+      }
+    }
+
+    // 6. PLAYER CHIBI ANGLER (8-Frame Animated PNG + REAL PNG Upgradable Fishing Rod!)
+    const rod = store.getEquippedRod();
+    const playerScreenX = Math.round(player.x - camX);
+    const isReeling = fishing.phase === 'reeling';
+    const isCasting = fishing.phase === 'casting' || fishing.phase === 'bite';
+    const isHappy = activeModal === 'catch' || player.happyTimer > 0;
+    const rarityOrder = fishing.hooked ? RARITIES[fishing.hooked.species.rarity].order : 1;
+
+    const frameIdx = getPlayerFrame();
+    const walkBounce = player.isWalking ? -Math.abs(Math.round(Math.sin(player.walkAnim * 2) * 3)) : 0;
+    const happyJump = isHappy ? -Math.abs(Math.round(Math.sin(time * 9) * 8)) : 0;
+    const reelShake = isReeling ? Math.round(Math.sin(time * (18 + rarityOrder * 3)) * (1.2 + rarityOrder * 0.35)) : 0;
+    const idleBob = isHappy ? happyJump : player.isWalking ? walkBounce : isReeling ? reelShake : Math.round(Math.sin(time * 3.0) * 1.2);
+
+    const pSize = 78;
+    const footY = pierY + 12;
+
+    // Dynamic contact shadow shrinks smoothly when jumping / bouncing!
+    const jumpFactor = clamp(1 - Math.abs(Math.min(0, idleBob)) * 0.05, 0.62, 1.0);
+    drawSoftShadow(playerScreenX, pierY + 9, 23 * jumpFactor, 6.5 * jumpFactor, 1.08 * jumpFactor, 0.75);
+
+    const dir = player.facing;
+    sprites.drawPlayer(ctx, frameIdx, playerScreenX, footY + idleBob, pSize, dir < 0, store.state.characterId);
+
+    // REAL PNG Fishing Rod anchored right in player's hand!
+    let rodTipX = playerScreenX + dir * 48;
+    let rodTipY = footY - 68 + idleBob;
+    if (!isHappy) {
+      const handX = playerScreenX + dir * (isReeling ? 15 : isCasting ? 18 : 13);
+      const handY = footY - 24 + idleBob;
+      const rodAngle = isReeling
+        ? (-0.32 - rarityOrder * 0.04 + Math.sin(time * 18) * 0.08)
+        : isCasting
+          ? 0.28
+          : isOnPier()
+            ? 0.04
+            : -0.22;
+      const rodSize = isOnPier() ? 70 : 58;
+      const held = sprites.drawHeldRod(ctx, rod.id, handX, handY, rodSize, dir, rodAngle);
+      rodTipX = held.tipX;
+      rodTipY = held.tipY;
+    }
+
+    // Player Name Badge
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    ctx.fillRect(playerScreenX - 30, footY - pSize - 14 + idleBob, 60, 15);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('★ KAMU', playerScreenX, footY - pSize - 6 + idleBob);
+
+    // 7. Ripples
+    for (const rp of ripples) {
+      const rx = rp.x - camX;
+      ctx.strokeStyle = `rgba(224, 242, 254, ${rp.alpha.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(rx, rp.y, rp.r, rp.r * 0.42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 8. Fishing Line & Bobber
+    if (fishing.phase !== 'idle') {
+      const bobOffset = fishing.phase === 'waiting'
+        ? Math.sin(time * 4.5) * 3
+        : fishing.phase === 'bite'
+          ? 7 + Math.sin(time * 30) * 3
+          : 0;
+      const bx = Math.round(fishing.bobberX - camX);
+      const by = Math.round(fishing.bobberY + bobOffset);
+
+      const lineColor = isReeling && fishing.hooked
+        ? RARITIES[fishing.hooked.species.rarity].color
+        : 'rgba(248, 250, 252, 0.90)';
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = isReeling ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rodTipX, rodTipY);
+      const ctrlX = (rodTipX + bx) * 0.5;
+      const ctrlY = Math.max(rodTipY, by) - (isReeling ? 4 : 24);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, bx, by);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx - 6, by - 7, 12, 13);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(bx - 4, by - 5, 8, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx - 4, by, 8, 4);
+
+      if (fishing.phase === 'bite') {
+        const pulse = 1 + Math.sin(time * 24) * 0.14;
+        const ax = bx;
+        const ay = by - 36;
+        drawPixelBox(ax - 15 * pulse, ay - 16 * pulse, 30 * pulse, 30 * pulse, '#facc15', '#0f172a');
+        ctx.fillStyle = '#dc2626';
+        ctx.font = `bold ${Math.round(22 * pulse)}px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', ax, ay - 1);
+      }
+    }
+
+    // 9. Particles
+    for (const pt of particles) {
+      ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(Math.round(pt.x - camX), Math.round(pt.y), pt.size, pt.size);
+    }
+    ctx.globalAlpha = 1;
+
+    // 10. Atmospheric Lighting, Sunbeams, Dusk/Night Grade, Warm Glow Pools & Vignette!
+    drawAtmosphericLighting(width, height, horizonY, pierY);
+
+    // 11. Floating Feedback Texts (always bright & readable above lighting!)
+    for (const ft of floatTexts) {
+      ctx.globalAlpha = clamp(ft.life / ft.maxLife, 0, 1);
+      ctx.font = `bold 15px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(ft.text, ft.x + 2, ft.y + 2);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTopHUD(width) {
+    const pad = 12;
+    const topY = 12;
+    const rod = store.getEquippedRod();
+
+    drawPixelBox(pad, topY, 166, 50, 'rgba(15, 23, 42, 0.86)', '#334155');
+    sprites.drawPixelSprite(ctx, sprites.getIconSprite('coin', '#f59e0b'), pad + 8, topY + 6, 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 13px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`${formatNum(store.state.coins)} Koin`, pad + 30, topY + 14);
+
+    sprites.drawPixelSprite(ctx, sprites.getIconSprite('star', '#38bdf8'), pad + 8, topY + 28, 2);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText(`${formatNum(store.state.points)} Poin`, pad + 30, topY + 36);
+
+    const rightW = Math.min(182, width - 192);
+    const rightX = width - pad - rightW;
+    drawPixelBox(rightX, topY, rightW, 50, 'rgba(15, 23, 42, 0.86)', '#334155');
+
+    const netStatus = net.getStatus();
+    ctx.fillStyle = netStatus.connected ? '#4ade80' : '#fbbf24';
+    ctx.fillRect(rightX + 10, topY + 10, 7, 7);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    const zoneLabel = isAtRodShop()
+      ? 'Toko Joran'
+      : isAtFishShop()
+        ? 'Pasar Ikan'
+        : isOnPier()
+          ? (netStatus.connected ? `Online (${netStatus.onlineCount})` : 'Dermaga (Lokal)')
+          : 'Pulau Chibi';
+    ctx.fillText(zoneLabel, rightX + 22, topY + 14);
+
+    ctx.fillStyle = rod.tipColor;
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    const shortRod = rod.name.length > 16 ? rod.name.slice(0, 15) + '…' : rod.name;
+    ctx.fillText(shortRod, rightX + 10, topY + 36);
+
+    // Compact World Mini-Map Bar + BGM & SFX Toggle Buttons
+    const mapW = Math.min(202, width - 126);
+    const mapX = pad;
+    const mapY = topY + 58;
+    drawPixelBox(mapX, mapY, mapW, 22, 'rgba(15, 23, 42, 0.82)', '#334155');
+
+    const islandRatio = WORLD.islandEndX / WORLD.width;
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(mapX + 4, mapY + 13, Math.round((mapW - 8) * islandRatio), 5);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(mapX + 4 + Math.round((mapW - 8) * islandRatio), mapY + 13, Math.round((mapW - 8) * (1 - islandRatio)), 5);
+
+    ctx.font = `bold 8px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fb923c';
+    ctx.fillText('JORAN', mapX + 4 + (WORLD.rodShopX / WORLD.width) * (mapW - 8), mapY + 7);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('PASAR', mapX + 4 + (WORLD.fishShopX / WORLD.width) * (mapW - 8), mapY + 7);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText('DERMAGA', mapX + 4 + (920 / WORLD.width) * (mapW - 8), mapY + 7);
+
+    const dotX = Math.round(mapX + 4 + (player.x / WORLD.width) * (mapW - 8));
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(dotX - 3, mapY + 11, 6, 8);
+
+    drawPixelButton('bgm_toggle', width - pad - 92, mapY - 1, 44, 24, platform.bgm.muted ? 'OFF' : 'BGM', {
+      fill: platform.bgm.muted ? '#475569' : '#2563eb',
+      highlight: platform.bgm.muted ? '#64748b' : '#60a5fa',
+      fontSize: 10,
+      onClick: () => {
+        const isMuted = platform.bgm.toggle();
+        platform.sfx.playClick();
+        addFloatText(width / 2, 114, isMuted ? 'MUSIK: MATI' : 'MUSIK: NYALA ♪', '#7dd3fc');
+      },
+    });
+
+    drawPixelButton('mute', width - pad - 42, mapY - 1, 42, 24, platform.sfx.muted ? 'MUTE' : 'SFX', {
+      fill: platform.sfx.muted ? '#475569' : '#0f766e',
+      highlight: platform.sfx.muted ? '#64748b' : '#14b8a6',
+      fontSize: 10,
+      onClick: () => {
+        platform.sfx.muted = !platform.sfx.muted;
+        if (!platform.sfx.muted) platform.sfx.playClick();
+      },
+    });
+  }
+
+  function drawActionAndWalkControls(width, height) {
+    const navH = 66;
+    const bottomSafe = height - navH - 14;
+    moveRects = { left: null, right: null };
+
+    if (fishing.phase === 'reeling' && fishing.hooked) {
+      const rarity = RARITIES[fishing.hooked.species.rarity];
+      const barW = Math.min(324, width - 36);
+      const barX = Math.round((width - barW) / 2);
+      const barY = bottomSafe - 134;
+      const shakeX = rarity.order >= 4 ? Math.round(Math.sin(time * 32) * (rarity.order - 3)) : 0;
+
+      drawPixelBox(barX - 10 + shakeX, barY - 38, barW + 20, 140, 'rgba(15, 23, 42, 0.94)', rarity.border);
+
+      ctx.fillStyle = rarity.color;
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rarity.tensionText, barX + shakeX, barY - 22);
+
+      const pct = Math.round(clamp(fishing.progress, 0, 1) * 100);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`${pct}%`, barX + barW + shakeX, barY - 22);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('TAHAN LAYAR = KANAN  |  LEPAS = KIRI', width / 2 + shakeX, barY - 6);
+
+      drawPixelBox(barX + shakeX, barY + 6, barW, 34, '#1e293b', '#475569');
+
+      const zoneW = barW * fishing.zoneSize;
+      const zoneX = barX + shakeX + fishing.zonePos * barW - zoneW / 2;
+      const inZone = Math.abs(fishing.fishPos - fishing.zonePos) <= fishing.zoneSize * 0.5 + 0.03;
+      ctx.fillStyle = inZone ? '#22c55e' : '#15803d';
+      ctx.fillRect(Math.round(zoneX), barY + 8, Math.round(zoneW), 30);
+      ctx.fillStyle = '#86efac';
+      ctx.fillRect(Math.round(zoneX), barY + 8, Math.round(zoneW), 4);
+
+      // REAL PNG Fish swimming inside skill-check track!
+      const fx = barX + shakeX + fishing.fishPos * barW;
+      sprites.drawFish(ctx, fishing.hooked.species, fx, barY + 23, 42, 30, false, fishing.fishVel < -0.02);
+
+      const progY = barY + 48;
+      drawPixelBox(barX + shakeX, progY, barW, 16, '#1e293b', '#475569');
+      const fillW = Math.round(barW * clamp(fishing.progress, 0, 1));
+      ctx.fillStyle = inZone ? (rarity.order >= 4 ? rarity.color : '#4ade80') : '#f59e0b';
+      ctx.fillRect(barX + shakeX, progY, fillW, 16);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(barX + shakeX, progY + 2, fillW, 4);
+
+      const holdActive = isHolding || platform.isKeyDown('Space');
+      drawPixelButton('reel_hold', barX + shakeX, progY + 24, barW, 34, holdActive ? 'MENARIK KUAT... >>>' : 'TAHAN UNTUK TARIK!', {
+        fill: holdActive ? '#16a34a' : '#2563eb',
+        highlight: holdActive ? '#4ade80' : '#60a5fa',
+        fontSize: 13,
+      });
+      return;
+    }
+
+    const btnH = 54;
+    const btnY = bottomSafe - btnH - 6;
+    const pad = 12;
+    const arrowW = 54;
+    const gap = 10;
+    const centerW = Math.min(220, width - pad * 2 - arrowW * 2 - gap * 2);
+    const totalW = arrowW * 2 + centerW + gap * 2;
+    const startX = Math.round((width - totalW) / 2);
+
+    if (fishing.phase === 'idle') {
+      const leftX = startX;
+      const rightX = startX + arrowW + gap + centerW + gap;
+      moveRects.left = { x: leftX, y: btnY, w: arrowW, h: btnH };
+      moveRects.right = { x: rightX, y: btnY, w: arrowW, h: btnH };
+
+      drawPixelButton('walk_left', leftX, btnY, arrowW, btnH, '◀', {
+        fill: holdMoveDir === -1 ? '#2563eb' : '#1e293b',
+        highlight: holdMoveDir === -1 ? '#60a5fa' : '#475569',
+        fontSize: 20,
+      });
+      drawPixelButton('walk_right', rightX, btnY, arrowW, btnH, '▶', {
+        fill: holdMoveDir === 1 ? '#2563eb' : '#1e293b',
+        highlight: holdMoveDir === 1 ? '#60a5fa' : '#475569',
+        fontSize: 20,
+      });
+    }
+
+    const centerX = fishing.phase === 'idle' ? startX + arrowW + gap : Math.round((width - Math.min(240, width - 60)) / 2);
+    const mainW = fishing.phase === 'idle' ? centerW : Math.min(240, width - 60);
+
+    if (fishing.phase === 'idle') {
+      if (isAtFishShop()) {
+        const val = store.getBucketValue();
+        drawPixelButton('open_fish_shop', centerX, btnY, mainW, btnH, 'PASAR IKAN', {
+          fill: '#d97706',
+          highlight: '#fbbf24',
+          fontSize: 15,
+          subLabel: val > 0 ? `Jual Ikan (+${formatNum(val)} K)` : 'Lihat & Jual Ikan',
+          onClick: () => {
+            platform.sfx.playClick();
+            activeModal = 'bucket';
+            modalScroll = 0;
+          },
+        });
+      } else if (isAtRodShop()) {
+        drawPixelButton('open_rod_shop', centerX, btnY, mainW, btnH, 'TOKO JORAN', {
+          fill: '#ea580c',
+          highlight: '#fb923c',
+          fontSize: 15,
+          subLabel: 'Beli & Upgrade Pancing',
+          onClick: () => {
+            platform.sfx.playClick();
+            activeModal = 'shop';
+            modalScroll = 0;
+          },
+        });
+      } else if (isOnPier()) {
+        drawPixelButton('cast_btn', centerX, btnY, mainW, btnH, 'LEMPAR KAIL', {
+          fill: '#16a34a',
+          highlight: '#4ade80',
+          fontSize: 16,
+          subLabel: 'Tahan ◀ untuk ke pulau',
+          onClick: startCast,
+        });
+      } else {
+        drawPixelButton('go_pier_btn', centerX, btnY, mainW, btnH, 'KE DERMAGA ▶', {
+          fill: '#0284c7',
+          highlight: '#38bdf8',
+          fontSize: 14,
+          subLabel: 'Jalan ke spot mancing',
+          onClick: () => {
+            platform.sfx.playClick();
+            walkTo(WORLD.defaultPlayerX);
+          },
+        });
+      }
+    } else if (fishing.phase === 'casting' || fishing.phase === 'waiting') {
+      drawPixelButton('wait_btn', centerX, btnY, mainW, btnH, 'MENUNGGU IKAN...', {
+        fill: '#334155',
+        highlight: '#64748b',
+        fontSize: 14,
+        subLabel: 'Tap untuk tarik kail kembali',
+        onClick: cancelFishing,
+      });
+    } else if (fishing.phase === 'bite') {
+      const pulseY = Math.round(Math.sin(time * 24) * 3);
+      drawPixelButton('hook_btn', centerX, btnY + pulseY, mainW, btnH, 'IKAN MENYAMBAR!', {
+        fill: '#dc2626',
+        highlight: '#f87171',
+        fontSize: 15,
+        subLabel: 'TAP SEKARANG!!',
+        onClick: triggerHook,
+      });
+    }
+  }
+
+  function drawBottomNav(width, height) {
+    const navH = 66;
+    const navY = height - navH;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.fillRect(0, navY, width, navH);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, navY, width, 3);
+
+    const colProg = store.getCollectionProgress();
+    const items = [
+      { id: 'bucket', label: 'TAS', icon: 'bag', color: '#f59e0b', badge: store.state.bucket.length > 0 ? String(store.state.bucket.length) : null },
+      { id: 'shop', label: 'TOKO', icon: 'rod', color: '#38bdf8', badge: null },
+      { id: 'collection', label: 'KOLEKSI', icon: 'book', color: '#c084fc', badge: `${colProg.discovered}/${colProg.total}` },
+      { id: 'leaderboard', label: 'RANK', icon: 'trophy', color: '#fbbf24', badge: null },
+      { id: 'profile', label: 'PROFIL', icon: 'profile', color: store.state.characterId === 'girl' ? '#fb7185' : '#60a5fa', badge: null },
+    ];
+
+    const gap = 6;
+    const btnW = Math.floor((width - gap * (items.length + 1)) / items.length);
+
+    items.forEach((item, idx) => {
+      const bx = gap + idx * (btnW + gap);
+      const by = navY + 9;
+      const bh = 48;
+      const isActive = activeModal === item.id;
+
+      drawPixelBox(
+        bx,
+        by,
+        btnW,
+        bh,
+        isActive ? '#1e3a8a' : '#1e293b',
+        isActive ? '#60a5fa' : '#0f172a',
+        isActive ? '#3b82f6' : '#334155'
+      );
+
+      const icon = sprites.getIconSprite(item.icon, item.color);
+      sprites.drawPixelSprite(ctx, icon, bx + btnW / 2 - 8, by + 6, 2.0);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(item.label, bx + btnW / 2, by + 37);
+
+      if (item.badge) {
+        const bw = Math.max(18, item.badge.length * 6 + 8);
+        drawPixelBox(bx + btnW - bw - 1, by - 4, bw, 14, '#dc2626', '#0f172a');
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 8px ${FONT_FAMILY}`;
+        ctx.fillText(item.badge, bx + btnW - bw / 2 - 1, by + 3);
+      }
+
+      registerButton(`nav_${item.id}`, bx, by, btnW, bh, () => {
+        if (fishing.phase === 'reeling' || activeModal === 'charSelect') return;
+        platform.sfx.playClick();
+        activeModal = activeModal === item.id ? null : item.id;
+        modalScroll = 0;
+        if (activeModal === 'leaderboard') {
+          net.syncScore();
+          net.fetchLeaderboard();
+        }
+      });
+    });
+  }
+
+  function drawModalShell(width, height, title, accent = '#38bdf8') {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+    ctx.fillRect(0, 0, width, height);
+
+    const mw = Math.min(368, width - 24);
+    const mh = Math.min(540, height - 110);
+    const mx = Math.round((width - mw) / 2);
+    const my = Math.round((height - mh) / 2 - 18);
+
+    drawPixelBox(mx, my, mw, mh, '#0f172a', accent, '#1e293b');
+
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(mx, my, mw, 44);
+    ctx.fillStyle = accent;
+    ctx.fillRect(mx, my + 42, mw, 2);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `bold 15px ${FONT_FAMILY}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, mx + 14, my + 22);
+
+    drawPixelButton('modal_close', mx + mw - 38, my + 8, 28, 28, 'X', {
+      fill: '#dc2626',
+      highlight: '#f87171',
+      fontSize: 13,
+      onClick: () => {
+        platform.sfx.playClick();
+        activeModal = null;
+      },
+    });
+
+    return { mx, my, mw, mh, contentY: my + 52, contentH: mh - 62 };
+  }
+
+  function drawCatchModal(width, height) {
+    const res = fishing.lastCatchResult;
+    if (!res) {
+      activeModal = null;
+      return;
+    }
+    const { caught, isNew, isRecordKg } = res;
+    const rarity = RARITIES[caught.species.rarity];
+
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+    ctx.fillRect(0, 0, width, height);
+
+    const mw = Math.min(336, width - 32);
+    const mh = 382;
+    const mx = Math.round((width - mw) / 2);
+    const my = Math.round((height - mh) / 2 - 10);
+
+    drawPixelBox(mx, my, mw, mh, '#0f172a', rarity.border, rarity.bg);
+
+    ctx.fillStyle = rarity.bg;
+    ctx.fillRect(mx, my, mw, 42);
+    ctx.fillStyle = rarity.color;
+    ctx.font = `bold 15px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`★ DAPAT IKAN ${rarity.label}! ★`, mx + mw / 2, my + 21);
+
+    if (isNew) {
+      drawPixelBox(mx + mw - 68, my + 52, 56, 20, '#dc2626', '#0f172a');
+      ctx.fillStyle = '#fef08a';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText('BARU!', mx + mw - 40, my + 62);
+    } else if (isRecordKg) {
+      drawPixelBox(mx + mw - 84, my + 52, 72, 20, '#0284c7', '#0f172a');
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText('REKOR KG!', mx + mw - 48, my + 62);
+    }
+
+    // Large PNG Fish Preview Box
+    const previewW = 132;
+    const previewH = 112;
+    const px = Math.round(mx + (mw - previewW) / 2);
+    const py = my + 56;
+    drawPixelBox(px, py, previewW, previewH, '#1e293b', rarity.border);
+    const bob = Math.sin(time * 5) * 3;
+    sprites.drawFish(ctx, caught.species, px + previewW / 2, py + previewH / 2 + bob, 110, 82);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 17px ${FONT_FAMILY}`;
+    ctx.fillText(caught.species.name, mx + mw / 2, py + previewH + 24);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `11px ${FONT_FAMILY}`;
+    ctx.fillText(caught.species.flavor, mx + mw / 2, py + previewH + 44);
+
+    const statY = py + previewH + 62;
+    drawPixelBox(mx + 14, statY, mw - 28, 46, '#1e293b', '#334155');
+    ctx.font = `bold 12px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(`${caught.kg} kg`, mx + mw * 0.22, statY + 17);
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText(`+${caught.points} Poin`, mx + mw * 0.5, statY + 17);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`${caught.coins} Koin`, mx + mw * 0.78, statY + 17);
+
+    ctx.font = `10px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText('Berat', mx + mw * 0.22, statY + 34);
+    ctx.fillText('Leaderboard', mx + mw * 0.5, statY + 34);
+    ctx.fillText('Harga Pasar', mx + mw * 0.78, statY + 34);
+
+    const btnY = my + mh - 56;
+    const halfW = Math.floor((mw - 38) / 2);
+
+    drawPixelButton('catch_keep', mx + 14, btnY, halfW, 42, 'SIMPAN TAS', {
+      fill: '#16a34a',
+      highlight: '#4ade80',
+      fontSize: 12,
+      onClick: () => {
+        platform.sfx.playClick();
+        activeModal = null;
+      },
+    });
+
+    drawPixelButton('catch_go_market', mx + 24 + halfW, btnY, halfW, 42, 'KE PASAR ◀', {
+      fill: '#d97706',
+      highlight: '#fbbf24',
+      fontSize: 12,
+      onClick: () => {
+        platform.sfx.playClick();
+        activeModal = null;
+        walkTo(WORLD.fishShopX, 'bucket');
+      },
+    });
+  }
+
+  function drawBucketModal(width, height) {
+    const atMarket = isAtFishShop();
+    const title = atMarket
+      ? `PASAR IKAN — BU SARI (${store.state.bucket.length})`
+      : `TAS IKAN (${store.state.bucket.length})`;
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, title, '#f59e0b');
+    const totalVal = store.getBucketValue();
+
+    drawPixelBox(mx + 12, contentY, mw - 24, 52, '#1e293b', atMarket ? '#fbbf24' : '#334155');
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillText('Total Nilai Ikan:', mx + 22, contentY + 17);
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 14px ${FONT_FAMILY}`;
+    ctx.fillText(`${formatNum(totalVal)} Koin`, mx + 22, contentY + 36);
+
+    if (atMarket) {
+      drawPixelButton('sell_all', mx + mw - 134, contentY + 9, 114, 34, 'JUAL SEMUA', {
+        fill: totalVal > 0 ? '#16a34a' : '#475569',
+        highlight: totalVal > 0 ? '#4ade80' : '#64748b',
+        fontSize: 12,
+        onClick: () => {
+          if (totalVal <= 0) return;
+          const res = store.sellAllFish();
+          platform.sfx.playCoin();
+          addFloatText(width / 2, height * 0.35, `TERJUAL ${res.count} IKAN (+${formatNum(res.totalCoins)} KOIN)`, '#fde047');
+        },
+      });
+    } else {
+      drawPixelButton('walk_to_market', mx + mw - 150, contentY + 9, 130, 34, 'KE PASAR IKAN ◀', {
+        fill: '#d97706',
+        highlight: '#fbbf24',
+        fontSize: 11,
+        onClick: () => {
+          platform.sfx.playClick();
+          activeModal = null;
+          walkTo(WORLD.fishShopX, 'bucket');
+        },
+      });
+    }
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `10px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      atMarket
+        ? 'Kamu di Pasar Ikan! Jual ikanmu di sini (Koleksi tetap tersimpan).'
+        : 'Jalan ke Pasar Ikan di pulau untuk menjual hasil tangkapanmu!',
+      mx + mw / 2,
+      contentY + 64
+    );
+
+    const listY = contentY + 76;
+    const listH = contentH - 80;
+    const rowH = 60;
+    const items = store.state.bucket;
+    modalMaxScroll = Math.max(0, items.length * (rowH + 8) - listH);
+    modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+    if (items.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = `bold 13px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('Tas masih kosong!', mx + mw / 2, listY + 56);
+      ctx.font = `11px ${FONT_FAMILY}`;
+      ctx.fillText('Jalan ke Dermaga dan lempar kailmu.', mx + mw / 2, listY + 78);
+      if (atMarket) {
+        drawPixelButton('back_to_pier_empty', mx + mw / 2 - 80, listY + 104, 160, 36, 'KE DERMAGA ▶', {
+          fill: '#0284c7',
+          highlight: '#38bdf8',
+          fontSize: 12,
+          onClick: () => {
+            platform.sfx.playClick();
+            activeModal = null;
+            walkTo(WORLD.defaultPlayerX);
+          },
+        });
+      }
+      return;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx + 8, listY, mw - 16, listH);
+    ctx.clip();
+
+    items.forEach((item, idx) => {
+      const ry = listY + idx * (rowH + 8) - modalScroll;
+      if (ry + rowH < listY || ry > listY + listH) return;
+
+      const sp = store.getSpeciesById(item.speciesId);
+      const rarity = RARITIES[sp.rarity];
+      drawPixelBox(mx + 12, ry, mw - 24, rowH, '#1e293b', rarity.border);
+
+      sprites.drawFish(ctx, sp, mx + 42, ry + rowH / 2, 52, 38);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText(sp.name, mx + 74, ry + 20);
+
+      ctx.fillStyle = rarity.color;
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText(`${rarity.label} • ${item.kg} kg`, mx + 74, ry + 40);
+
+      if (ry >= listY - 10 && ry + rowH <= listY + listH + 10) {
+        if (atMarket) {
+          drawPixelButton(`sell_${item.uid}`, mx + mw - 94, ry + 13, 74, 34, `+${item.coins}`, {
+            fill: '#d97706',
+            highlight: '#fbbf24',
+            fontSize: 11,
+            onClick: () => {
+              const c = store.sellFish(item.uid);
+              if (c > 0) platform.sfx.playCoin();
+            },
+          });
+        } else {
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#fde047';
+          ctx.font = `bold 12px ${FONT_FAMILY}`;
+          ctx.fillText(`${item.coins} K`, mx + mw - 24, ry + 30);
+        }
+      }
+    });
+
+    ctx.restore();
+  }
+
+  function drawShopModal(width, height) {
+    const atShop = isAtRodShop();
+    const title = atShop ? 'TOKO JORAN — PAK TONO' : 'KATALOG PANCING';
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, title, '#fb923c');
+
+    let listTop = contentY;
+    let listH = contentH;
+
+    if (!atShop) {
+      drawPixelBox(mx + 12, contentY, mw - 24, 42, '#1e293b', '#fb923c');
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fed7aa';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText('Jalan ke Toko Joran untuk membeli!', mx + 22, contentY + 21);
+
+      drawPixelButton('walk_to_rod_shop', mx + mw - 122, contentY + 6, 102, 30, 'KE TOKO ◀', {
+        fill: '#ea580c',
+        highlight: '#fb923c',
+        fontSize: 11,
+        onClick: () => {
+          platform.sfx.playClick();
+          activeModal = null;
+          walkTo(WORLD.rodShopX, 'shop');
+        },
+      });
+      listTop = contentY + 50;
+      listH = contentH - 50;
+    }
+
+    const rowH = 82;
+    modalMaxScroll = Math.max(0, RODS.length * (rowH + 10) - listH);
+    modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx + 8, listTop, mw - 16, listH);
+    ctx.clip();
+
+    RODS.forEach((rod, idx) => {
+      const ry = listTop + idx * (rowH + 10) - modalScroll;
+      if (ry + rowH < listTop || ry > listTop + listH) return;
+
+      const owned = store.state.ownedRodIds.includes(rod.id);
+      const equipped = store.state.equippedRodId === rod.id;
+      const canAfford = store.state.coins >= rod.price;
+
+      drawPixelBox(
+        mx + 12,
+        ry,
+        mw - 24,
+        rowH,
+        equipped ? '#172554' : '#1e293b',
+        equipped ? '#38bdf8' : '#334155'
+      );
+
+      // REAL PNG Fishing Rod preview inside Toko Joran card!
+      drawPixelBox(mx + 18, ry + 13, 52, 56, '#0f172a', rod.tipColor);
+      const drewRodIcon = sprites.drawRodIcon(ctx, rod.id, mx + 44, ry + 41, 48);
+      if (!drewRodIcon) {
+        ctx.strokeStyle = rod.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(mx + 28, ry + 56);
+        ctx.lineTo(mx + 54, ry + 24);
+        ctx.stroke();
+      }
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText(`Tier ${rod.tier} • ${rod.name}`, mx + 78, ry + 20);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText(rod.desc, mx + 78, ry + 40);
+
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText(`Luck x${rod.luck}  •  Speed x${rod.biteSpeed}`, mx + 78, ry + 60);
+
+      if (ry >= listTop - 12 && ry + rowH <= listTop + listH + 12) {
+        let label = `${formatNum(rod.price)} K`;
+        let fill = canAfford && atShop ? '#16a34a' : '#475569';
+        let highlight = canAfford && atShop ? '#4ade80' : '#64748b';
+        if (equipped) {
+          label = 'DIPAKAI';
+          fill = '#0284c7';
+          highlight = '#38bdf8';
+        } else if (owned) {
+          label = 'PAKAI';
+          fill = '#2563eb';
+          highlight = '#60a5fa';
+        } else if (!atShop) {
+          fill = '#9a3412';
+          highlight = '#ea580c';
+        }
+
+        drawPixelButton(`rod_${rod.id}`, mx + mw - 98, ry + 22, 78, 36, label, {
+          fill,
+          highlight,
+          fontSize: 11,
+          onClick: () => {
+            if (!owned && !atShop) {
+              platform.sfx.playClick();
+              activeModal = null;
+              walkTo(WORLD.rodShopX, 'shop');
+              return;
+            }
+            const res = store.buyOrEquipRod(rod.id);
+            if (res.ok) {
+              platform.sfx.playCoin();
+              addFloatText(width / 2, height * 0.25, res.action === 'bought' ? `BELI ${rod.name}!` : `PAKAI ${rod.name}`, '#7dd3fc');
+            } else {
+              platform.sfx.playFail();
+              addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+            }
+          },
+        });
+      }
+    });
+
+    ctx.restore();
+  }
+
+  function drawCollectionModal(width, height) {
+    const prog = store.getCollectionProgress();
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(
+      width,
+      height,
+      `KOLEKSI IKAN (${prog.discovered}/${prog.total})`,
+      '#c084fc'
+    );
+
+    const pbW = mw - 24;
+    drawPixelBox(mx + 12, contentY, pbW, 18, '#1e293b', '#334155');
+    ctx.fillStyle = '#a855f7';
+    ctx.fillRect(mx + 12, contentY, Math.round(pbW * (prog.discovered / prog.total)), 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Total Tertangkap: ${store.state.totalCaught} Ekor`, mx + mw / 2, contentY + 9);
+
+    const gridY = contentY + 28;
+    const gridH = contentH - 32;
+    const cols = 3;
+    const gap = 8;
+    const cardW = Math.floor((mw - 24 - gap * (cols - 1)) / cols);
+    const cardH = 110;
+    const rows = Math.ceil(FISH_SPECIES.length / cols);
+
+    modalMaxScroll = Math.max(0, rows * (cardH + gap) - gridH);
+    modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx + 8, gridY, mw - 16, gridH);
+    ctx.clip();
+
+    FISH_SPECIES.forEach((sp, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = mx + 12 + col * (cardW + gap);
+      const cy = gridY + row * (cardH + gap) - modalScroll;
+      if (cy + cardH < gridY || cy > gridY + gridH) return;
+
+      const record = store.state.collection[sp.id];
+      const unlocked = Boolean(record);
+      const rarity = RARITIES[sp.rarity];
+
+      drawPixelBox(cx, cy, cardW, cardH, unlocked ? '#1e293b' : '#0b1120', unlocked ? rarity.border : '#334155');
+
+      ctx.fillStyle = unlocked ? rarity.bg : '#1e293b';
+      ctx.fillRect(cx, cy, cardW, 18);
+      ctx.fillStyle = unlocked ? rarity.color : '#64748b';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rarity.label, cx + cardW / 2, cy + 9);
+
+      // REAL PNG Fish (or crisp dark PNG silhouette if locked!)
+      sprites.drawFish(ctx, sp, cx + cardW / 2, cy + 45, 62, 46, !unlocked);
+
+      ctx.fillStyle = unlocked ? '#f8fafc' : '#475569';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      const shortName = unlocked
+        ? (sp.name.length > 13 ? sp.name.slice(0, 12) + '…' : sp.name)
+        : `??? (Tier ${sp.minTier})`;
+      ctx.fillText(shortName, cx + cardW / 2, cy + 79);
+
+      ctx.fillStyle = unlocked ? '#94a3b8' : '#334155';
+      ctx.font = `9px ${FONT_FAMILY}`;
+      ctx.fillText(unlocked ? `${record.count}x • ${record.maxKg}kg` : 'Belum dapat', cx + cardW / 2, cy + 95);
+    });
+
+    ctx.restore();
+  }
+
+  function drawLeaderboardModal(width, height) {
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, 'PAPAN LEADERBOARD', '#fbbf24');
+
+    const tabW = Math.floor((mw - 32) / 2);
+    drawPixelButton('lb_friends', mx + 12, contentY, tabW, 34, 'TEMAN', {
+      fill: leaderboardTab === 'friends' ? '#2563eb' : '#1e293b',
+      highlight: leaderboardTab === 'friends' ? '#60a5fa' : '#334155',
+      fontSize: 12,
+      onClick: () => {
+        platform.sfx.playClick();
+        leaderboardTab = 'friends';
+        modalScroll = 0;
+      },
+    });
+    drawPixelButton('lb_global', mx + 20 + tabW, contentY, tabW, 34, 'GLOBAL', {
+      fill: leaderboardTab === 'global' ? '#d97706' : '#1e293b',
+      highlight: leaderboardTab === 'global' ? '#fbbf24' : '#334155',
+      fontSize: 12,
+      onClick: () => {
+        platform.sfx.playClick();
+        leaderboardTab = 'global';
+        modalScroll = 0;
+      },
+    });
+
+    const listY = contentY + 46;
+    const listH = contentH - 76;
+    const netStatus = net.getStatus();
+    const liveRows = leaderboardTab === 'global' ? net.getLiveGlobalLeaderboard() : null;
+    let rows;
+    if (liveRows && liveRows.length > 0) {
+      // Merge local player if not yet synced on server
+      const hasMe = liveRows.some((r) => r.isMe);
+      rows = hasMe
+        ? [...liveRows]
+        : [
+            ...liveRows,
+            {
+              id: 'me',
+              name: `${netStatus.playerName} (Kamu)`,
+              points: store.state.points,
+              rod: store.getEquippedRod().name,
+              avatarColor: store.state.characterId === 'girl' ? '#f43f5e' : '#38bdf8',
+              isMe: true,
+            },
+          ];
+      rows.sort((a, b) => b.points - a.points);
+    } else {
+      rows = store.getLeaderboard(leaderboardTab);
+    }
+    const rowH = 52;
+    modalMaxScroll = Math.max(0, rows.length * (rowH + 8) - listH);
+    modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mx + 8, listY, mw - 16, listH);
+    ctx.clip();
+
+    rows.forEach((entry, idx) => {
+      const ry = listY + idx * (rowH + 8) - modalScroll;
+      if (ry + rowH < listY || ry > listY + listH) return;
+
+      const rank = idx + 1;
+      const rankColor = rank === 1 ? '#fbbf24' : rank === 2 ? '#e2e8f0' : rank === 3 ? '#fb923c' : '#94a3b8';
+
+      drawPixelBox(
+        mx + 12,
+        ry,
+        mw - 24,
+        rowH,
+        entry.isMe ? '#172554' : '#1e293b',
+        entry.isMe ? '#fde047' : '#334155'
+      );
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = rankColor;
+      ctx.font = `bold 16px ${FONT_FAMILY}`;
+      ctx.fillText(`#${rank}`, mx + 34, ry + rowH / 2);
+
+      drawPixelBox(mx + 56, ry + 12, 26, 26, entry.avatarColor, '#0f172a');
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = entry.isMe ? '#fde047' : '#ffffff';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText(entry.name, mx + 92, ry + 19);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText(entry.rod, mx + 92, ry + 36);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = `bold 13px ${FONT_FAMILY}`;
+      ctx.fillText(`${formatNum(entry.points)} pt`, mx + mw - 22, ry + rowH / 2);
+    });
+
+    ctx.restore();
+
+    ctx.fillStyle = netStatus.connected ? '#4ade80' : '#64748b';
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      leaderboardTab === 'global' && netStatus.connected
+        ? `● LIVE SERVER (${netStatus.room} • ${netStatus.onlineCount} Online)`
+        : leaderboardTab === 'friends'
+          ? 'Teman TikTok (siap dihubungkan ke Open Data Domain).'
+          : 'Mode Lokal: jalankan server untuk leaderboard online.',
+      mx + mw / 2,
+      my + mh - 16
+    );
+  }
+
+  function drawCharacterChoiceCards(mx, cardY, mw, selectedId, onPick) {
+    const gap = 12;
+    const cardW = Math.floor((mw - 28 - gap) / 2);
+    const cardH = 166;
+    const previewFrame = (time % 3.2) > 2.85 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
+    const bob = Math.round(Math.sin(time * 3.5) * 2);
+
+    const choices = [
+      { id: 'boy',  name: 'Pemancing Putra', sub: 'Topi Jerami Biru', accent: '#38bdf8', bg: '#0c4a6e' },
+      { id: 'girl', name: 'Pemancing Putri', sub: 'Pita Bunga Coral', accent: '#fb7185', bg: '#881337' },
+    ];
+
+    choices.forEach((ch, idx) => {
+      const cx = mx + 14 + idx * (cardW + gap);
+      const isSel = selectedId === ch.id;
+      drawPixelBox(cx, cardY, cardW, cardH, isSel ? ch.bg : '#1e293b', isSel ? ch.accent : '#334155', isSel ? ch.accent : null);
+
+      // Live animated chibi preview!
+      sprites.drawPlayer(ctx, isSel ? PLAYER_FRAMES.HAPPY : previewFrame, cx + cardW / 2, cardY + 106 + (isSel ? bob : 0), 92, false, ch.id);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(ch.name, cx + cardW / 2, cardY + 122);
+
+      ctx.fillStyle = isSel ? '#fef08a' : '#94a3b8';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText(ch.sub, cx + cardW / 2, cardY + 139);
+
+      if (isSel) {
+        drawPixelBox(cx + cardW / 2 - 36, cardY + 8, 72, 17, ch.accent, '#0f172a');
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.fillText('★ DIPILIH', cx + cardW / 2, cardY + 17);
+      }
+
+      registerButton(`pick_char_${ch.id}`, cx, cardY, cardW, cardH, () => onPick(ch.id));
+    });
+  }
+
+  function drawCharSelectModal(width, height) {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.80)';
+    ctx.fillRect(0, 0, width, height);
+
+    const mw = Math.min(352, width - 24);
+    const mh = 342;
+    const mx = Math.round((width - mw) / 2);
+    const my = Math.round((height - mh) / 2 - 12);
+
+    drawPixelBox(mx, my, mw, mh, '#0f172a', '#fbbf24', '#1e293b');
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(mx, my, mw, 48);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(mx, my + 46, mw, 2);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fef08a';
+    ctx.font = `bold 16px ${FONT_FAMILY}`;
+    ctx.fillText('★ PILIH KARAKTERMU ★', mx + mw / 2, my + 24);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `11px ${FONT_FAMILY}`;
+    ctx.fillText('Pilih pemancing chibi favoritmu untuk memulai!', mx + mw / 2, my + 66);
+
+    drawCharacterChoiceCards(mx, my + 82, mw, pendingCharId, (charId) => {
+      pendingCharId = charId;
+      platform.sfx.playClick();
+    });
+
+    drawPixelButton('confirm_char', mx + 24, my + 264, mw - 48, 44, 'MULAI MEMANCING!', {
+      fill: '#16a34a',
+      highlight: '#4ade80',
+      fontSize: 14,
+      onClick: () => {
+        store.setCharacter(pendingCharId);
+        activeModal = null;
+        player.happyTimer = 1.6;
+        platform.sfx.playCatch(false);
+        addFloatText(width / 2, height * 0.36, pendingCharId === 'girl' ? 'HALO PEMANCING PUTRI!' : 'HALO PEMANCING PUTRA!', '#fef08a');
+      },
+    });
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `10px ${FONT_FAMILY}`;
+    ctx.fillText('Bisa diganti kapan saja di menu PROFIL.', mx + mw / 2, my + mh - 14);
+  }
+
+  function drawProfileModal(width, height) {
+    const { mx, my, mw, mh, contentY } = drawModalShell(width, height, 'PROFIL PEMANCING', '#fb7185');
+    const rod = store.getEquippedRod();
+    const prog = store.getCollectionProgress();
+    const netStatus = net.getStatus();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 12px ${FONT_FAMILY}`;
+    ctx.fillText('Ganti Karakter (Langsung Berubah):', mx + 14, contentY + 10);
+
+    drawCharacterChoiceCards(mx, contentY + 24, mw, store.state.characterId, (charId) => {
+      if (store.state.characterId === charId) return;
+      store.setCharacter(charId);
+      pendingCharId = charId;
+      player.happyTimer = 1.5;
+      net.syncScore();
+      platform.sfx.playCoin();
+      addFloatText(width / 2, height * 0.30, charId === 'girl' ? 'KARAKTER: PUTRI!' : 'KARAKTER: PUTRA!', '#fef08a');
+    });
+
+    // Player Stats Card
+    const statsY = contentY + 204;
+    drawPixelBox(mx + 14, statsY, mw - 28, 160, '#1e293b', '#334155');
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = `bold 12px ${FONT_FAMILY}`;
+    ctx.fillText('STATISTIK & MULTIPLAYER', mx + 26, statsY + 18);
+
+    const rows = [
+      ['Nama', netStatus.playerName, '#ffffff'],
+      ['Room', netStatus.connected ? `${netStatus.room} (${netStatus.onlineCount} Online)` : 'Mode Offline', netStatus.connected ? '#4ade80' : '#fbbf24'],
+      ['Total Poin', `${formatNum(store.state.points)} Poin`, '#7dd3fc'],
+      ['Total Koin', `${formatNum(store.state.coins)} Koin`, '#fde047'],
+      ['Ikan / Koleksi', `${formatNum(store.state.totalCaught)} Ekor • ${prog.discovered}/${prog.total}`, '#c084fc'],
+      ['Joran Aktif', rod.name, rod.tipColor],
+    ];
+    rows.forEach(([k, v, col], idx) => {
+      const ry = statsY + 40 + idx * 19;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `11px ${FONT_FAMILY}`;
+      ctx.fillText(k, mx + 26, ry);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = col;
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(v, mx + mw - 26, ry);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `10px ${FONT_FAMILY}`;
+    ctx.fillText('Pilihan karakter otomatis tersimpan.', mx + mw / 2, my + mh - 16);
+  }
+
+  function render() {
+    const { width, height, pixelRatio } = platform.getSize();
+    buttons = [];
+    worldHotspots = { rodShop: null, fishShop: null };
+
+    ctx.save();
+    ctx.scale(pixelRatio, pixelRatio);
+    ctx.imageSmoothingEnabled = false;
+
+    drawScene(width, height);
+    drawTopHUD(width);
+    drawActionAndWalkControls(width, height);
+    drawBottomNav(width, height);
+
+    if (activeModal === 'charSelect') {
+      drawCharSelectModal(width, height);
+    } else if (activeModal === 'profile') {
+      drawProfileModal(width, height);
+    } else if (activeModal === 'catch') {
+      drawCatchModal(width, height);
+    } else if (activeModal === 'bucket') {
+      drawBucketModal(width, height);
+    } else if (activeModal === 'shop') {
+      drawShopModal(width, height);
+    } else if (activeModal === 'collection') {
+      drawCollectionModal(width, height);
+    } else if (activeModal === 'leaderboard') {
+      drawLeaderboardModal(width, height);
+    }
+
+    ctx.restore();
+  }
+
+  // Pointer / Touch Routing
+  platform.onPointerDown((x, y) => {
+    isHolding = true;
+    dragStartY = y;
+    dragStartScroll = modalScroll;
+    wasDragging = false;
+
+    if (!activeModal && fishing.phase === 'bite') {
+      triggerHook();
+      return;
+    }
+
+    if (!activeModal && fishing.phase === 'reeling') {
+      return;
+    }
+
+    if (!activeModal && fishing.phase === 'idle') {
+      if (hitRect(x, y, moveRects.left)) {
+        holdMoveDir = -1;
+        return;
+      }
+      if (hitRect(x, y, moveRects.right)) {
+        holdMoveDir = 1;
+        return;
+      }
+    }
+  });
+
+  platform.onPointerMove((x, y) => {
+    if (holdMoveDir !== 0) {
+      if (hitRect(x, y, moveRects.left)) holdMoveDir = -1;
+      else if (hitRect(x, y, moveRects.right)) holdMoveDir = 1;
+      else holdMoveDir = 0;
+      return;
+    }
+
+    if (!activeModal || modalMaxScroll <= 0) return;
+    const dy = y - dragStartY;
+    if (Math.abs(dy) > 6) {
+      wasDragging = true;
+      modalScroll = clamp(dragStartScroll - dy, 0, modalMaxScroll);
+    }
+  });
+
+  platform.onPointerUp((x, y) => {
+    const wasWalkingHold = holdMoveDir !== 0;
+    isHolding = false;
+    holdMoveDir = 0;
+
+    if (wasWalkingHold) return;
+    if (wasDragging) {
+      wasDragging = false;
+      return;
+    }
+    if (x < 0 || y < 0) return;
+
+    for (let i = buttons.length - 1; i >= 0; i--) {
+      const b = buttons[i];
+      if (hitRect(x, y, b)) {
+        b.onClick?.();
+        return;
+      }
+    }
+
+    if (!activeModal && fishing.phase === 'idle') {
+      const { height } = platform.getSize();
+      const { pierY } = getLayoutMetrics(height);
+
+      if (hitRect(x, y, worldHotspots.rodShop)) {
+        platform.sfx.playClick();
+        if (isAtRodShop()) {
+          activeModal = 'shop';
+          modalScroll = 0;
+        } else {
+          walkTo(WORLD.rodShopX, 'shop');
+        }
+        return;
+      }
+
+      if (hitRect(x, y, worldHotspots.fishShop)) {
+        platform.sfx.playClick();
+        if (isAtFishShop()) {
+          activeModal = 'bucket';
+          modalScroll = 0;
+        } else {
+          walkTo(WORLD.fishShopX, 'bucket');
+        }
+        return;
+      }
+
+      if (y >= pierY - 82 && y <= pierY + 66) {
+        const targetWorldX = x + camX;
+        platform.sfx.playClick();
+        walkTo(targetWorldX);
+        return;
+      }
+
+      if (y > pierY + 66 && y < height - 140) {
+        if (isOnPier()) {
+          startCast();
+        } else {
+          walkTo(WORLD.defaultPlayerX);
+        }
+      }
+    }
+  });
+
+  function loop(ts) {
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
+
+    update(dt);
+    render();
+    platform.requestFrame(loop);
+  }
+
+  return {
+    start() {
+      net.init();
+      platform.requestFrame(loop);
+    },
+  };
+}

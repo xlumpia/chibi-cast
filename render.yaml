@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: chibi-cast-server
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: ""
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TIKTOK_CLIENT_KEY
+        sync: false
+      - key: TIKTOK_CLIENT_SECRET
+        sync: false

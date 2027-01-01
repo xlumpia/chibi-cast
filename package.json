@@ -1,0 +1,16 @@
+{
+  "name": "chibi-cast",
+  "version": "1.0.0",
+  "description": "Chibi Cast — 2D Pixel Chibi Fishing Mini Game for TikTok Mini Games (Multiplayer Hangout & Global Leaderboard)",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "node server/index.js",
+    "start": "node server/index.js",
+    "server": "node server/index.js",
+    "configure": "node scripts/configure-release.js",
+    "build:tiktok": "node scripts/build-tiktok.js"
+  }
+}

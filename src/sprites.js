@@ -1,0 +1,427 @@
+/**
+ * Real Pixel-Art PNG Sprite Sheet Bank + Fallback Pixel Icons
+ * Loads all transparent PNG sheets via platform.createImage() (TTMinis.game.createImage in TikTok, Image in browser).
+ */
+
+import { FISH_SPECIES, RODS } from './data.js';
+
+const ICON_GRIDS = {
+  coin: [
+    '..yyyy..',
+    '.yYYYYy.',
+    'yYYooYYy',
+    'yYYooYYy',
+    'yYYooYYy',
+    'yYYooYYy',
+    '.yYYYYy.',
+    '..yyyy..',
+  ],
+  star: [
+    '...yy...',
+    '...yy...',
+    'yyyyyyyy',
+    '.yyyyyy.',
+    '..yyyy..',
+    '.yyy.yy.',
+    'yy....yy',
+    '........',
+  ],
+  bag: [
+    '..bbbb..',
+    '.b....b.',
+    '.bbbbbb.',
+    'bbYYYYbb',
+    'bbbbbbbb',
+    'bbbbbbbb',
+    '.bbbbbb.',
+    '........',
+  ],
+  book: [
+    '.cccccc.',
+    'cwwwwwwc',
+    'cwccccwc',
+    'cwwwwwwc',
+    'cwccccwc',
+    'cwwwwwwc',
+    '.cccccc.',
+    '........',
+  ],
+  trophy: [
+    'yyyyyyyy',
+    'yYYYYYYy',
+    '.yYYYYy.',
+    '..yyyy..',
+    '...yy...',
+    '..yyyy..',
+    '.yyyyyy.',
+    '........',
+  ],
+  rod: [
+    '......yy',
+    '.....y..',
+    '....y...',
+    '...y....',
+    '..y...ww',
+    '.y....w.',
+    'y.....w.',
+    '........',
+  ],
+  profile: [
+    '..yyyy..',
+    '.yyyyyy.',
+    '.yyyyyy.',
+    '..yyyy..',
+    '.cccccc.',
+    'cccccccc',
+    'cccccccc',
+    '........',
+  ],
+};
+
+// Map species id -> index (0..11) in assets/fish_sheet.png (4 cols x 3 rows)
+const FISH_INDEX_MAP = {};
+FISH_SPECIES.forEach((sp, idx) => {
+  FISH_INDEX_MAP[sp.id] = idx;
+});
+
+// Map rod id -> index (0..4) in assets/rods_sheet.png (5 cols x 1 row)
+const ROD_INDEX_MAP = {};
+RODS.forEach((r, idx) => {
+  ROD_INDEX_MAP[r.id] = idx;
+});
+
+// Map NPC key -> (col, row) in assets/npcs_sheet.png (2x2)
+const NPC_CELLS = {
+  pak_tono: { col: 0, row: 0 },
+  bu_sari:  { col: 1, row: 0 },
+  mika:     { col: 0, row: 1 },
+  raka:     { col: 1, row: 1 },
+};
+
+// Map Building/Prop key -> (col, row) in assets/buildings_sheet.png (2x2)
+const BUILDING_CELLS = {
+  rod_shop:   { col: 0, row: 0 },
+  fish_shop:  { col: 1, row: 0 },
+  lighthouse: { col: 0, row: 1 },
+  palm:       { col: 1, row: 1 },
+};
+
+// Map Dock Prop key -> index in assets/dock_props.png (3x1)
+const DOCK_PROP_INDEX = {
+  boat:     0,
+  barrel:   1,
+  signpost: 2,
+};
+
+// Player animation frames in assets/player_sheet.png (4 cols x 2 rows)
+export const PLAYER_FRAMES = {
+  IDLE_1: 0,
+  IDLE_2: 1,
+  WALK_1: 2,
+  WALK_2: 3,
+  WALK_3: 4,
+  CAST:   5,
+  REEL:   6,
+  HAPPY:  7,
+};
+
+export function createSpriteBank(platform) {
+  const iconCache = new Map();
+  const fishSilCache = new Map();
+
+  const images = {
+    playerBoy:  { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerGirl: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    npcs:       { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
+    buildings:  { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
+    fish:       { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
+    rods:       { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
+    dockProps:  { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
+    island:     { img: null, ready: false },
+    pier:       { img: null, ready: false },
+    sky:        { img: null, ready: false },
+  };
+
+  function loadSheet(key, src) {
+    const img = platform.createImage();
+    img.onload = () => {
+      images[key].img = img;
+      images[key].ready = true;
+    };
+    img.onerror = () => {
+      images[key].ready = false;
+    };
+    img.src = src;
+  }
+
+  loadSheet('playerBoy',  './assets/player_sheet.png');
+  loadSheet('playerGirl', './assets/player_female_sheet.png');
+  loadSheet('npcs',       './assets/npcs_sheet.png');
+  loadSheet('buildings',  './assets/buildings_sheet.png');
+  loadSheet('fish',       './assets/fish_sheet.png');
+  loadSheet('rods',       './assets/rods_sheet.png');
+  loadSheet('dockProps',  './assets/dock_props.png');
+  loadSheet('island',     './assets/island_terrain.png');
+  loadSheet('pier',       './assets/pier_deck.png');
+  loadSheet('sky',        './assets/sky_bg.png');
+
+  function getIconSprite(name, primary = '#fbbf24') {
+    const key = `icon:${name}:${primary}`;
+    if (iconCache.has(key)) return iconCache.get(key);
+    const grid = ICON_GRIDS[name];
+    if (!grid) return null;
+    const h = grid.length;
+    const w = grid[0].length;
+    const c = platform.createOffscreenCanvas(w, h);
+    const ctx = c.getContext('2d');
+    const map = { y: primary, Y: '#fef08a', o: '#b45309', b: primary, c: primary, w: '#f8fafc' };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const ch = grid[y][x];
+        if (ch === '.' || !map[ch]) continue;
+        ctx.fillStyle = map[ch];
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    iconCache.set(key, c);
+    return c;
+  }
+
+  function drawPixelSprite(ctx, sprite, x, y, scale, flipX = false) {
+    if (!sprite) return;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const w = sprite.width * scale;
+    const h = sprite.height * scale;
+    if (flipX) {
+      ctx.translate(Math.round(x + w / 2), Math.round(y));
+      ctx.scale(-1, 1);
+      ctx.drawImage(sprite, Math.round(-w / 2), 0, Math.round(w), Math.round(h));
+    } else {
+      ctx.drawImage(sprite, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+    ctx.restore();
+  }
+
+  function drawAtlasCell(ctx, sheet, col, row, dx, dy, dw, dh, flipX = false) {
+    if (!sheet.ready || !sheet.img) return false;
+    const sx = col * sheet.cellW;
+    const sy = row * sheet.cellH;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (flipX) {
+      ctx.translate(Math.round(dx + dw / 2), Math.round(dy));
+      ctx.scale(-1, 1);
+      ctx.drawImage(sheet.img, sx, sy, sheet.cellW, sheet.cellH, Math.round(-dw / 2), 0, Math.round(dw), Math.round(dh));
+    } else {
+      ctx.drawImage(sheet.img, sx, sy, sheet.cellW, sheet.cellH, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh));
+    }
+    ctx.restore();
+    return true;
+  }
+
+  function drawPlayer(ctx, frameIndex, centerX, footY, size = 76, flipX = false, charId = 'boy') {
+    const sheet = charId === 'girl' && images.playerGirl.ready ? images.playerGirl : images.playerBoy;
+    const col = frameIndex % sheet.cols;
+    const row = Math.floor(frameIndex / sheet.cols);
+    const dx = centerX - size / 2;
+    const dy = footY - size;
+    const ok = drawAtlasCell(ctx, sheet, col, row, dx, dy, size, size, flipX);
+    if (!ok) {
+      ctx.fillStyle = charId === 'girl' ? '#f43f5e' : '#2563eb';
+      ctx.fillRect(Math.round(centerX - 16), Math.round(footY - 42), 32, 42);
+    }
+  }
+
+  function drawNPC(ctx, npcKey, centerX, footY, size = 84, flipX = false) {
+    const cell = NPC_CELLS[npcKey];
+    if (!cell) return;
+    const dx = centerX - size / 2;
+    const dy = footY - size;
+    const ok = drawAtlasCell(ctx, images.npcs, cell.col, cell.row, dx, dy, size, size, flipX);
+    if (!ok) {
+      ctx.fillStyle = '#f472b6';
+      ctx.fillRect(Math.round(centerX - 16), Math.round(footY - 42), 32, 42);
+    }
+  }
+
+  function drawBuilding(ctx, buildingKey, centerX, bottomY, size = 248, flipX = false, swayRad = 0) {
+    const cell = BUILDING_CELLS[buildingKey];
+    if (!cell || !images.buildings.ready || !images.buildings.img) return false;
+    const sheet = images.buildings;
+    const sx = cell.col * sheet.cellW;
+    const sy = cell.row * sheet.cellH;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(Math.round(centerX), Math.round(bottomY));
+    if (swayRad !== 0) ctx.rotate(swayRad);
+    if (flipX) ctx.scale(-1, 1);
+    ctx.drawImage(sheet.img, sx, sy, sheet.cellW, sheet.cellH, Math.round(-size / 2), Math.round(-size), Math.round(size), Math.round(size));
+    ctx.restore();
+    return true;
+  }
+
+  function drawDockProp(ctx, propKey, centerX, bottomY, size = 96, flipX = false) {
+    const col = DOCK_PROP_INDEX[propKey];
+    if (col === undefined) return false;
+    return drawAtlasCell(ctx, images.dockProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
+  }
+
+  /**
+   * Draws a real PNG fishing rod anchored at the character's hand (handle at bottom-left of sprite),
+   * and returns the exact rotated rod tip coordinates { tipX, tipY } for attaching the fishing line!
+   */
+  function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0) {
+    const col = ROD_INDEX_MAP[rodId] ?? 0;
+    const pivotU = 0.16 * size;
+    const pivotV = 0.84 * size;
+    const tipDxLocal = (0.88 - 0.16) * size;
+    const tipDyLocal = (0.12 - 0.84) * size;
+
+    const cos = Math.cos(rotRad);
+    const sin = Math.sin(rotRad);
+    const rdx = tipDxLocal * cos - tipDyLocal * sin;
+    const rdy = tipDxLocal * sin + tipDyLocal * cos;
+    const tipX = handX + facing * rdx;
+    const tipY = handY + rdy;
+
+    if (images.rods.ready && images.rods.img) {
+      const sheet = images.rods;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(Math.round(handX), Math.round(handY));
+      if (facing < 0) ctx.scale(-1, 1);
+      if (rotRad !== 0) ctx.rotate(rotRad);
+      ctx.drawImage(
+        sheet.img,
+        col * sheet.cellW,
+        0,
+        sheet.cellW,
+        sheet.cellH,
+        Math.round(-pivotU),
+        Math.round(-pivotV),
+        Math.round(size),
+        Math.round(size)
+      );
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = '#a16207';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+    }
+
+    return { tipX, tipY };
+  }
+
+  function drawRodIcon(ctx, rodId, centerX, centerY, size = 50) {
+    const col = ROD_INDEX_MAP[rodId] ?? 0;
+    return drawAtlasCell(ctx, images.rods, col, 0, centerX - size / 2, centerY - size / 2, size, size, false);
+  }
+
+  function drawIslandTerrain(ctx, leftX, topY, drawW, drawH) {
+    if (!images.island.ready || !images.island.img) return false;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(images.island.img, Math.round(leftX), Math.round(topY), Math.round(drawW), Math.round(drawH));
+    ctx.restore();
+    return true;
+  }
+
+  function drawPierDeck(ctx, leftX, topY, drawW, drawH) {
+    if (!images.pier.ready || !images.pier.img) return false;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(images.pier.img, Math.round(leftX), Math.round(topY), Math.round(drawW), Math.round(drawH));
+    ctx.restore();
+    return true;
+  }
+
+  function getFishSilhouetteCanvas(speciesId) {
+    if (fishSilCache.has(speciesId)) return fishSilCache.get(speciesId);
+    if (!images.fish.ready || !images.fish.img) return null;
+    const idx = FISH_INDEX_MAP[speciesId] ?? 0;
+    const col = idx % images.fish.cols;
+    const row = Math.floor(idx / images.fish.cols);
+    const c = platform.createOffscreenCanvas(images.fish.cellW, images.fish.cellH);
+    const sctx = c.getContext('2d');
+    sctx.imageSmoothingEnabled = false;
+    sctx.drawImage(
+      images.fish.img,
+      col * images.fish.cellW,
+      row * images.fish.cellH,
+      images.fish.cellW,
+      images.fish.cellH,
+      0,
+      0,
+      images.fish.cellW,
+      images.fish.cellH
+    );
+    sctx.globalCompositeOperation = 'source-in';
+    sctx.fillStyle = '#1e293b';
+    sctx.fillRect(0, 0, c.width, c.height);
+    sctx.globalCompositeOperation = 'source-over';
+    fishSilCache.set(speciesId, c);
+    return c;
+  }
+
+  function drawFish(ctx, species, centerX, centerY, drawW = 54, drawH = 40, silhouette = false, flipX = false) {
+    const idx = FISH_INDEX_MAP[species.id] ?? 0;
+    const dx = centerX - drawW / 2;
+    const dy = centerY - drawH / 2;
+
+    if (silhouette) {
+      const sil = getFishSilhouetteCanvas(species.id);
+      if (sil) {
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(sil, Math.round(dx), Math.round(dy), Math.round(drawW), Math.round(drawH));
+        ctx.restore();
+        return;
+      }
+    }
+
+    const col = idx % images.fish.cols;
+    const row = Math.floor(idx / images.fish.cols);
+    const ok = drawAtlasCell(ctx, images.fish, col, row, dx, dy, drawW, drawH, flipX);
+    if (!ok) {
+      ctx.fillStyle = silhouette ? '#1e293b' : species.palette.body;
+      ctx.fillRect(Math.round(dx + 6), Math.round(dy + 8), Math.round(drawW - 12), Math.round(drawH - 16));
+    }
+  }
+
+  function drawSkyBackdrop(ctx, width, horizonY, camX, worldWidth) {
+    if (!images.sky.ready || !images.sky.img) return false;
+    const img = images.sky.img;
+    const destH = Math.ceil(horizonY / 0.79);
+    const aspect = img.width / img.height;
+    const destW = Math.max(width + 120, Math.round(destH * aspect));
+    const maxScroll = Math.max(0, destW - width);
+    const camRatio = worldWidth > width ? camX / (worldWidth - width) : 0;
+    const dx = -Math.round(camRatio * maxScroll);
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, dx, 0, destW, destH);
+    ctx.restore();
+    return true;
+  }
+
+  return {
+    images,
+    getIconSprite,
+    drawPixelSprite,
+    drawPlayer,
+    drawNPC,
+    drawBuilding,
+    drawDockProp,
+    drawHeldRod,
+    drawRodIcon,
+    drawIslandTerrain,
+    drawPierDeck,
+    drawFish,
+    drawSkyBackdrop,
+  };
+}
