@@ -118,10 +118,18 @@ export function createGameState(platform) {
       }
     }
 
-    // Pick species matching island + rarity
-    const matchesIsland = (f) => !f.island || f.island === 'all' || f.island === islandId;
+    // Pick species matching island + rarity (Taman Kuil Sakura has its own full Common->Secret ecosystem!)
+    const matchesIsland = (f) => {
+      if (islandId === 'sakura') {
+        return chosenRarity === 'trash' ? (!f.island || f.island === 'all') : f.island === 'sakura';
+      }
+      return !f.island || f.island === 'all' || f.island === islandId;
+    };
     const pool = FISH_SPECIES.filter((f) => f.rarity === chosenRarity && f.minTier <= rod.tier && matchesIsland(f));
-    const candidates = pool.length > 0 ? pool : FISH_SPECIES.filter((f) => f.minTier <= rod.tier && matchesIsland(f));
+    const fallbackMatches = (f) => islandId === 'sakura'
+      ? (f.island === 'sakura' || f.rarity === 'trash')
+      : (!f.island || f.island === 'all' || f.island === islandId);
+    const candidates = pool.length > 0 ? pool : FISH_SPECIES.filter((f) => f.minTier <= rod.tier && fallbackMatches(f));
     const totalWeight = candidates.reduce((sum, f) => sum + (f.weight || 10), 0);
     let r = Math.random() * totalWeight;
     let picked = candidates[0];

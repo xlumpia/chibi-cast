@@ -11,6 +11,7 @@ function lerp(a, b, t) {
 }
 
 const VALID_SKIN_IDS = new Set(CHARACTER_SKINS.map((s) => s.id));
+const VALID_ISLAND_IDS = new Set(['chibi', 'rawa', 'sakura']);
 
 export function createNetworkManager(platform, store, callbacks = {}) {
   const remotePlayers = new Map(); // playerId -> interpolated peer state
@@ -116,7 +117,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       const startX = peerData.x ?? 860;
       remotePlayers.set(peerData.playerId, {
         playerId: peerData.playerId,
-        islandId: peerData.islandId === 'rawa' ? 'rawa' : 'chibi',
+        islandId: VALID_ISLAND_IDS.has(peerData.islandId) ? peerData.islandId : 'chibi',
         name: peerData.name || 'Pemancing',
         characterId: charId,
         rodId: peerData.rodId || 'bamboo',
@@ -143,7 +144,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       });
     } else {
       prev.name = peerData.name || prev.name;
-      if (peerData.islandId === 'chibi' || peerData.islandId === 'rawa') prev.islandId = peerData.islandId;
+      if (VALID_ISLAND_IDS.has(peerData.islandId)) prev.islandId = peerData.islandId;
       if (VALID_SKIN_IDS.has(peerData.characterId)) prev.characterId = peerData.characterId;
       if (peerData.rodId) prev.rodId = peerData.rodId;
       if ('petId' in peerData) prev.petId = peerData.petId || null;

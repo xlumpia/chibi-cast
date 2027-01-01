@@ -124,25 +124,33 @@ const SKIN_SHEET_MAP = {
 };
 
 const NPC_CELLS = {
-  pak_tono:     { sheet: 'npcs',     col: 0, row: 0 },
-  bu_sari:      { sheet: 'npcs',     col: 1, row: 0 },
-  mika:         { sheet: 'npcs',     col: 0, row: 1 },
-  raka:         { sheet: 'npcs',     col: 1, row: 1 },
-  mbah_kris:    { sheet: 'npcsRawa', col: 0, row: 0 },
-  mbok_teratai: { sheet: 'npcsRawa', col: 1, row: 0 },
-  luna:         { sheet: 'npcsRawa', col: 0, row: 1 },
-  kiko:         { sheet: 'npcsRawa', col: 1, row: 1 },
+  pak_tono:     { sheet: 'npcs',       col: 0, row: 0 },
+  bu_sari:      { sheet: 'npcs',       col: 1, row: 0 },
+  mika:         { sheet: 'npcs',       col: 0, row: 1 },
+  raka:         { sheet: 'npcs',       col: 1, row: 1 },
+  mbah_kris:    { sheet: 'npcsRawa',   col: 0, row: 0 },
+  mbok_teratai: { sheet: 'npcsRawa',   col: 1, row: 0 },
+  luna:         { sheet: 'npcsRawa',   col: 0, row: 1 },
+  kiko:         { sheet: 'npcsRawa',   col: 1, row: 1 },
+  master_kenji: { sheet: 'npcsSakura', col: 0, row: 0 },
+  chef_hana:    { sheet: 'npcsSakura', col: 1, row: 0 },
+  miko_yumi:    { sheet: 'npcsSakura', col: 0, row: 1 },
+  taro_teh:     { sheet: 'npcsSakura', col: 1, row: 1 },
 };
 
 const BUILDING_CELLS = {
-  rod_shop:      { sheet: 'buildings',     col: 0, row: 0 },
-  fish_shop:     { sheet: 'buildings',     col: 1, row: 0 },
-  lighthouse:    { sheet: 'buildings',     col: 0, row: 1 },
-  palm:          { sheet: 'buildings',     col: 1, row: 1 },
-  rawa_rod_shop: { sheet: 'buildingsRawa', col: 0, row: 0 },
-  rawa_fish_shop:{ sheet: 'buildingsRawa', col: 1, row: 0 },
-  rawa_tower:    { sheet: 'buildingsRawa', col: 0, row: 1 },
-  rawa_tree:     { sheet: 'buildingsRawa', col: 1, row: 1 },
+  rod_shop:         { sheet: 'buildings',       col: 0, row: 0 },
+  fish_shop:        { sheet: 'buildings',       col: 1, row: 0 },
+  lighthouse:       { sheet: 'buildings',       col: 0, row: 1 },
+  palm:             { sheet: 'buildings',       col: 1, row: 1 },
+  rawa_rod_shop:    { sheet: 'buildingsRawa',   col: 0, row: 0 },
+  rawa_fish_shop:   { sheet: 'buildingsRawa',   col: 1, row: 0 },
+  rawa_tower:       { sheet: 'buildingsRawa',   col: 0, row: 1 },
+  rawa_tree:        { sheet: 'buildingsRawa',   col: 1, row: 1 },
+  sakura_rod_shop:  { sheet: 'buildingsSakura', col: 0, row: 0 },
+  sakura_fish_shop: { sheet: 'buildingsSakura', col: 1, row: 0 },
+  sakura_pagoda:    { sheet: 'buildingsSakura', col: 0, row: 1 },
+  sakura_tree:      { sheet: 'buildingsSakura', col: 1, row: 1 },
 };
 
 const DOCK_PROP_INDEX = {
@@ -155,6 +163,12 @@ const RAWA_PROP_INDEX = {
   crystal_teal:   0,
   crystal_violet: 1,
   lotus_pad:      2,
+};
+
+const SAKURA_PROP_INDEX = {
+  torii:    0,
+  lantern:  1,
+  fountain: 2,
 };
 
 export const PLAYER_FRAMES = {
@@ -182,22 +196,29 @@ export function createSpriteBank(platform) {
     playerQueen:      { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerMermaid:    { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerSultan:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    pets:         { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
-    npcs:         { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
-    npcsRawa:     { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
-    buildings:    { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
-    buildingsRawa:{ img: null, ready: false, cols: 2, rows: 2, cellW: 224, cellH: 224 },
-    fish:         { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
-    fishExtra:    { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
-    fishIsland2:  { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 72 },
-    rods:         { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
-    dockProps:    { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
-    rawaProps:    { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
-    island:       { img: null, ready: false },
-    island2:      { img: null, ready: false },
-    pier:         { img: null, ready: false },
-    sky:          { img: null, ready: false },
-    sky2:         { img: null, ready: false },
+    pets:            { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
+    npcs:            { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
+    npcsRawa:        { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
+    npcsSakura:      { img: null, ready: false, cols: 2, rows: 2, cellW: 128, cellH: 128 },
+    buildings:       { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
+    buildingsRawa:   { img: null, ready: false, cols: 2, rows: 2, cellW: 224, cellH: 224 },
+    buildingsSakura: { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
+    fish:            { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
+    fishExtra:       { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
+    fishIsland2:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 72 },
+    fishSakura:      { img: null, ready: false, cols: 4, rows: 3, cellW: 128, cellH: 96 },
+    rods:            { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
+    dockProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
+    rawaProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
+    sakuraProps:     { img: null, ready: false, cols: 3, rows: 1, cellW: 160, cellH: 160 },
+    island:          { img: null, ready: false },
+    island2:         { img: null, ready: false },
+    islandSakura:    { img: null, ready: false },
+    pier:            { img: null, ready: false },
+    pierSakura:      { img: null, ready: false },
+    sky:             { img: null, ready: false },
+    sky2:            { img: null, ready: false },
+    skySakura:       { img: null, ready: false },
   };
 
   function loadSheet(key, src) {
@@ -224,19 +245,26 @@ export function createSpriteBank(platform) {
   loadSheet('pets',             './assets/pets_sheet.png');
   loadSheet('npcs',             './assets/npcs_sheet.png');
   loadSheet('npcsRawa',         './assets/npcs_rawa_sheet.png?v=5');
+  loadSheet('npcsSakura',       './assets/npcs_sakura_sheet.png?v=9');
   loadSheet('buildings',        './assets/buildings_sheet.png');
   loadSheet('buildingsRawa',    './assets/buildings_rawa_sheet.png?v=7');
+  loadSheet('buildingsSakura',  './assets/buildings_sakura_sheet.png?v=9');
   loadSheet('fish',             './assets/fish_sheet.png');
   loadSheet('fishExtra',        './assets/fish_extra_sheet.png');
   loadSheet('fishIsland2',      './assets/fish_island2_sheet.png');
+  loadSheet('fishSakura',       './assets/fish_sakura_sheet.png?v=9');
   loadSheet('rods',             './assets/rods_sheet.png');
   loadSheet('dockProps',        './assets/dock_props.png');
   loadSheet('rawaProps',        './assets/rawa_props.png?v=7');
+  loadSheet('sakuraProps',      './assets/sakura_props.png?v=9');
   loadSheet('island',           './assets/island_terrain.png');
   loadSheet('island2',          './assets/island2_terrain.png?v=4');
+  loadSheet('islandSakura',     './assets/sakura_terrain.png?v=9');
   loadSheet('pier',             './assets/pier_deck.png');
+  loadSheet('pierSakura',       './assets/sakura_deck.png?v=9');
   loadSheet('sky',              './assets/sky_bg.png');
   loadSheet('sky2',             './assets/sky_bg_2.png?v=4');
+  loadSheet('skySakura',        './assets/sky_bg_sakura.png?v=9');
 
   function getIconSprite(name, primary = '#fbbf24') {
     const key = `icon:${name}:${primary}`;
@@ -357,6 +385,12 @@ export function createSpriteBank(platform) {
     return drawAtlasCell(ctx, images.rawaProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
   }
 
+  function drawSakuraProp(ctx, propKey, centerX, bottomY, size = 96, flipX = false) {
+    const col = SAKURA_PROP_INDEX[propKey];
+    if (col === undefined) return false;
+    return drawAtlasCell(ctx, images.sakuraProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
+  }
+
   function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0) {
     const col = ROD_INDEX_MAP[rodId] ?? 0;
     const pivotU = 0.16 * size;
@@ -408,7 +442,11 @@ export function createSpriteBank(platform) {
   }
 
   function drawIslandTerrain(ctx, leftX, topY, drawW, drawH, islandId = 'chibi') {
-    const target = islandId === 'rawa' && images.island2.ready ? images.island2 : images.island;
+    const target = islandId === 'sakura' && images.islandSakura.ready
+      ? images.islandSakura
+      : islandId === 'rawa' && images.island2.ready
+        ? images.island2
+        : images.island;
     if (!target.ready || !target.img) return false;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -417,11 +455,12 @@ export function createSpriteBank(platform) {
     return true;
   }
 
-  function drawPierDeck(ctx, leftX, topY, drawW, drawH) {
-    if (!images.pier.ready || !images.pier.img) return false;
+  function drawPierDeck(ctx, leftX, topY, drawW, drawH, islandId = 'chibi') {
+    const target = islandId === 'sakura' && images.pierSakura.ready ? images.pierSakura : images.pier;
+    if (!target.ready || !target.img) return false;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(images.pier.img, Math.round(leftX), Math.round(topY), Math.round(drawW), Math.round(drawH));
+    ctx.drawImage(target.img, Math.round(leftX), Math.round(topY), Math.round(drawW), Math.round(drawH));
     ctx.restore();
     return true;
   }
@@ -482,7 +521,11 @@ export function createSpriteBank(platform) {
   }
 
   function drawSkyBackdrop(ctx, width, horizonY, camX, worldWidth, islandId = 'chibi') {
-    const target = islandId === 'rawa' && images.sky2.ready ? images.sky2 : images.sky;
+    const target = islandId === 'sakura' && images.skySakura.ready
+      ? images.skySakura
+      : islandId === 'rawa' && images.sky2.ready
+        ? images.sky2
+        : images.sky;
     if (!target.ready || !target.img) return false;
     const img = target.img;
     const destH = Math.ceil(horizonY / 0.79);
@@ -509,6 +552,7 @@ export function createSpriteBank(platform) {
     drawBuilding,
     drawDockProp,
     drawRawaProp,
+    drawSakuraProp,
     drawHeldRod,
     drawRodIcon,
     drawIslandTerrain,

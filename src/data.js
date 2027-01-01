@@ -47,6 +47,17 @@ export const ISLANDS = [
     waveColor: 'rgba(153, 246, 228, 0.38)',
     desc: 'Laguna kristal mistis! Ikan Epik, Legenda, Mitos & Secret eksklusif!',
   },
+  {
+    id: 'sakura',
+    name: 'Taman Kuil Sakura',
+    shortName: 'Kuil Sakura',
+    room: 'dermaga-1',
+    ticketPrice: 6500,
+    accent: '#f472b6',
+    waterBands: ['rgba(16, 185, 129, 0.74)', '#0d9488', '#0f766e', '#115e59', '#064e3b'],
+    waveColor: 'rgba(251, 207, 232, 0.42)',
+    desc: 'Danau Koi & Kuil Jepang! 12 ikan baru eksklusif dari Common hingga Secret!',
+  },
 ];
 
 export const CHARACTER_SKINS = [
@@ -382,6 +393,80 @@ export const FISH_SPECIES = [
     palette: { body: '#0891b2', belly: '#a5f3fc', fin: '#fbbf24', stripe: '#2dd4bf', eye: '#fef08a' },
     flavor: '[Rawa Kristal] Anomali kristal raksasa bermata emas berkedip!',
   },
+
+  // --- TAMAN KUIL SAKURA EXCLUSIVE ECOSYSTEM (12 Species: Common -> Secret!) ---
+  {
+    id: 'medaka_sakura', name: 'Medaka Sakura', rarity: 'common', island: 'sakura', minTier: 1, weight: 52,
+    coins: 18, points: 16, minKg: 0.05, maxKg: 0.25, difficulty: 0.26, sheet: 'fishSakura', sheetIndex: 0,
+    palette: { body: '#fbcfe8', belly: '#fff1f2', fin: '#f472b6', stripe: '#f9a8d4', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Ikan mungil merah muda berkilau di tepi kolam kuil.',
+  },
+  {
+    id: 'oranda_koi', name: 'Mas Koki Oranda', rarity: 'common', island: 'sakura', minTier: 1, weight: 48,
+    coins: 26, points: 24, minKg: 0.25, maxKg: 0.95, difficulty: 0.32, sheet: 'fishSakura', sheetIndex: 1,
+    palette: { body: '#fb923c', belly: '#fff7ed', fin: '#f97316', stripe: '#ef4444', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Ikan mas koki gendut lucu berekor renda!',
+  },
+  {
+    id: 'ayu_sungai', name: 'Ikan Ayu Sungai', rarity: 'uncommon', island: 'sakura', minTier: 1, weight: 52,
+    coins: 46, points: 48, minKg: 0.3, maxKg: 1.2, difficulty: 0.43, sheet: 'fishSakura', sheetIndex: 2,
+    palette: { body: '#94a3b8', belly: '#f1f5f9', fin: '#64748b', stripe: '#facc15', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Ikan sungai jernih khas Jepang berbercak emas.',
+  },
+  {
+    id: 'belut_unagi', name: 'Belut Unagi', rarity: 'uncommon', island: 'sakura', minTier: 1, weight: 48,
+    coins: 64, points: 68, minKg: 0.9, maxKg: 3.2, difficulty: 0.50, sheet: 'fishSakura', sheetIndex: 3,
+    palette: { body: '#57534e', belly: '#e7e5e4', fin: '#44403c', stripe: '#a8a29e', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Belut air tawar favorit Chef Hana untuk unagi don!',
+  },
+  {
+    id: 'koi_kohaku', name: 'Koi Kohaku', rarity: 'rare', island: 'sakura', minTier: 2, weight: 54,
+    coins: 125, points: 138, minKg: 1.8, maxKg: 6.0, difficulty: 0.58, sheet: 'fishSakura', sheetIndex: 4,
+    palette: { body: '#f8fafc', belly: '#fff1f2', fin: '#fca5a5', stripe: '#dc2626', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Koi putih-merah klasik kebanggaan taman kuil!',
+  },
+  {
+    id: 'kepiting_salju', name: 'Kepiting Salju', rarity: 'rare', island: 'sakura', minTier: 2, weight: 46,
+    coins: 155, points: 170, minKg: 1.2, maxKg: 4.5, difficulty: 0.62, sheet: 'fishSakura', sheetIndex: 5,
+    palette: { body: '#ef4444', belly: '#fee2e2', fin: '#b91c1c', stripe: '#fb923c', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Kepiting merah mewah berkaki panjang!',
+  },
+  {
+    id: 'koi_yamabuki', name: 'Koi Emas Yamabuki', rarity: 'epic', island: 'sakura', minTier: 3, weight: 52,
+    coins: 390, points: 430, minKg: 4.0, maxKg: 15.0, difficulty: 0.74, sheet: 'fishSakura', sheetIndex: 6,
+    palette: { body: '#facc15', belly: '#fef9c3', fin: '#eab308', stripe: '#f59e0b', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Koi emas murni berkilau pembawa keberuntungan!',
+  },
+  {
+    id: 'buntal_fugu', name: 'Buntal Fugu', rarity: 'epic', island: 'sakura', minTier: 3, weight: 48,
+    coins: 450, points: 495, minKg: 2.2, maxKg: 8.5, difficulty: 0.77, sheet: 'fishSakura', sheetIndex: 7,
+    palette: { body: '#a8a29e', belly: '#fef3c7', fin: '#78716c', stripe: '#57534e', eye: '#0f172a' },
+    flavor: '[Kuil Sakura] Buntal legendaris Jepang yang menggemaskan tapi berduri!',
+  },
+  {
+    id: 'koi_shogun', name: 'Koi Samurai Shogun', rarity: 'legendary', island: 'sakura', minTier: 4, weight: 100,
+    coins: 1050, points: 1250, minKg: 14.0, maxKg: 48.0, difficulty: 0.86, sheet: 'fishSakura', sheetIndex: 8,
+    palette: { body: '#dc2626', belly: '#fef08a', fin: '#f59e0b', stripe: '#1e293b', eye: '#fef08a' },
+    flavor: '[Kuil Sakura] Panglima koi berzirah emas & helm kabuto megah!',
+  },
+  {
+    id: 'naga_sakura', name: 'Naga Koi Sakura', rarity: 'mythic', island: 'sakura', minTier: 5, weight: 100,
+    coins: 2650, points: 3400, minKg: 24.0, maxKg: 86.0, difficulty: 0.93, sheet: 'fishSakura', sheetIndex: 9,
+    palette: { body: '#f472b6', belly: '#fdf2f8', fin: '#ec4899', stripe: '#38bdf8', eye: '#22d3ee' },
+    flavor: '[Kuil Sakura] Naga koi merah muda yang menari bersama kelopak sakura!',
+  },
+  {
+    id: 'katak_daruma', name: 'Katak Daruma Ajaib', rarity: 'secret', island: 'sakura', minTier: 5, weight: 55,
+    coins: 4400, points: 6000, minKg: 8.0, maxKg: 32.0, difficulty: 0.96, sheet: 'fishSakura', sheetIndex: 10,
+    palette: { body: '#dc2626', belly: '#fde047', fin: '#991b1b', stripe: '#f472b6', eye: '#fef08a' },
+    flavor: '[Kuil Sakura] Katak Daruma berkumis tebal pembawa berkah kuil!',
+  },
+  {
+    id: 'kitsune_koi', name: 'Roh Kitsune Koi', rarity: 'secret', island: 'sakura', minTier: 5, weight: 45,
+    coins: 6200, points: 8500, minKg: 30.0, maxKg: 145.0, difficulty: 0.98, sheet: 'fishSakura', sheetIndex: 11,
+    palette: { body: '#ffffff', belly: '#fff1f2', fin: '#ef4444', stripe: '#fde047', eye: '#ef4444' },
+    flavor: '[Kuil Sakura] Roh koi berekor sembilan penjaga abadi Danau Sakura!',
+  },
 ];
 
 // Simulated hangout peers on Pulau Chibi & Pulau Rawa Kristal
@@ -421,6 +506,24 @@ export const HANGOUT_PEERS = [
     worldX: 1075,
     rodId: 'golden',
     phaseOffset: 3.1,
+  },
+  {
+    id: 'peer_yumi',
+    island: 'sakura',
+    name: 'Miko Yumi',
+    npcKey: 'miko_yumi',
+    worldX: 738,
+    rodId: 'golden',
+    phaseOffset: 0.8,
+  },
+  {
+    id: 'peer_taro',
+    island: 'sakura',
+    name: 'Taro',
+    npcKey: 'taro_teh',
+    worldX: 1072,
+    rodId: 'cosmic',
+    phaseOffset: 2.6,
   },
 ];
 

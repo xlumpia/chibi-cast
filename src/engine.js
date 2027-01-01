@@ -217,6 +217,15 @@ export function createGameEngine(platform) {
     phase: i * 1.1,
     color: i % 2 === 0 ? '#5eead4' : '#f0abfc',
   }));
+  const sakuraPetals = Array.from({ length: 24 }, (_, i) => ({
+    x: (i * 57) % WORLD.width,
+    yRatio: (i * 0.07) % 0.62,
+    speedX: 16 + (i % 4) * 7,
+    speedY: 14 + (i % 3) * 6,
+    phase: i * 0.85,
+    size: i % 3 === 0 ? 4 : 3,
+    color: i % 3 === 0 ? '#fbcfe8' : i % 3 === 1 ? '#f9a8d4' : '#f472b6',
+  }));
 
   function getLayoutMetrics(height) {
     const horizonY = Math.round(height * 0.50);
@@ -738,7 +747,9 @@ export function createGameEngine(platform) {
       } else {
         peer.bubbleTimer -= dt;
         if (peer.bubbleTimer <= 0) {
-          const pool = FISH_SPECIES.filter((f) => !f.island || f.island === 'all' || f.island === curIslandId);
+          const pool = FISH_SPECIES.filter((f) => curIslandId === 'sakura'
+            ? f.island === 'sakura'
+            : (!f.island || f.island === 'all' || f.island === curIslandId));
           peer.bubbleSpecies = pool[Math.floor(Math.random() * pool.length)] || FISH_SPECIES[0];
           peer.bubbleDuration = 3.5;
           peer.bubbleTimer = 5.5 + Math.random() * 7.0;
@@ -1000,7 +1011,7 @@ export function createGameEngine(platform) {
     }
   }
 
-  function drawStringLights(x1World, y1, x2World, y2, bulbCount = 6, isRawa = false) {
+  function drawStringLights(x1World, y1, x2World, y2, bulbCount = 6, theme = 'chibi') {
     const x1 = x1World - camX;
     const x2 = x2World - camX;
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.85)';
@@ -1012,19 +1023,26 @@ export function createGameEngine(platform) {
     ctx.quadraticCurveTo(midX, midY, x2, y2);
     ctx.stroke();
 
-    const colors = isRawa
+    const colors = theme === 'sakura'
       ? [
-          { hex: '#2dd4bf', rgb: '45, 212, 191' },
-          { hex: '#c084fc', rgb: '192, 132, 252' },
-          { hex: '#f472b6', rgb: '244, 114, 182' },
-          { hex: '#5eead4', rgb: '94, 234, 212' },
-        ]
-      : [
           { hex: '#fde047', rgb: '253, 224, 71' },
-          { hex: '#fb923c', rgb: '251, 146, 60' },
-          { hex: '#38bdf8', rgb: '56, 189, 248' },
           { hex: '#f472b6', rgb: '244, 114, 182' },
-        ];
+          { hex: '#fb7185', rgb: '251, 113, 133' },
+          { hex: '#fef08a', rgb: '254, 240, 138' },
+        ]
+      : theme === 'rawa'
+        ? [
+            { hex: '#2dd4bf', rgb: '45, 212, 191' },
+            { hex: '#c084fc', rgb: '192, 132, 252' },
+            { hex: '#f472b6', rgb: '244, 114, 182' },
+            { hex: '#5eead4', rgb: '94, 234, 212' },
+          ]
+        : [
+            { hex: '#fde047', rgb: '253, 224, 71' },
+            { hex: '#fb923c', rgb: '251, 146, 60' },
+            { hex: '#38bdf8', rgb: '56, 189, 248' },
+            { hex: '#f472b6', rgb: '244, 114, 182' },
+          ];
     for (let i = 1; i < bulbCount; i++) {
       const t = i / bulbCount;
       const omt = 1 - t;
@@ -1389,12 +1407,23 @@ export function createGameEngine(platform) {
       drawRadialGlow(bulb.x, bulb.y, 16 * flicker, `rgba(${bulb.rgb}, 0.24)`, `rgba(${bulb.rgb}, 0.07)`);
     }
 
-    // Pier Harbor Lantern subtle warm glow (no stacked horizontal bar streaks!)
-    const pierLanternX = WORLD.pierStartX + 54 - camX;
-    const pierLanternY = pierY - 64;
-    if (pierLanternX > -160 && pierLanternX < width + 160) {
-      const lFlicker = 0.94 + 0.06 * Math.sin(time * 7.5);
-      drawRadialGlow(pierLanternX, pierLanternY, 46 * lFlicker, 'rgba(254, 240, 138, 0.28)', 'rgba(245, 158, 11, 0.08)');
+    // Pier Harbor Lantern subtle warm glow (or Sakura Stone Toro Lantern glows!)
+    const curIslForLight = store.getCurrentIsland().id;
+    if (curIslForLight === 'sakura') {
+      const sakuraLanternXs = [142, 372, WORLD.pierStartX + 44, WORLD.pierEndX - 38];
+      for (let li = 0; li < sakuraLanternXs.length; li++) {
+        const lx = sakuraLanternXs[li] - camX;
+        if (lx < -120 || lx > width + 120) continue;
+        const lFlicker = 0.93 + 0.07 * Math.sin(time * 6.5 + li * 1.4);
+        drawRadialGlow(lx, pierY - 36, 38 * lFlicker, 'rgba(254, 240, 138, 0.34)', 'rgba(251, 146, 60, 0.11)');
+      }
+    } else {
+      const pierLanternX = WORLD.pierStartX + 54 - camX;
+      const pierLanternY = pierY - 64;
+      if (pierLanternX > -160 && pierLanternX < width + 160) {
+        const lFlicker = 0.94 + 0.06 * Math.sin(time * 7.5);
+        drawRadialGlow(pierLanternX, pierLanternY, 46 * lFlicker, 'rgba(254, 240, 138, 0.28)', 'rgba(245, 158, 11, 0.08)');
+      }
     }
 
     // Bobber Skin Glow, Splashdown Burst & Bite/Reel Light in Water (Local + Remote Players!)
@@ -1457,12 +1486,14 @@ export function createGameEngine(platform) {
     const island = store.getCurrentIsland();
     const party = net.getRoomParty();
 
-    // 1. REAL PIXEL-ART COASTAL SKY & DISTANT ISLANDS PNG (Per-Island Backdrop!)
+    // 1. REAL PIXEL-ART SKY & DISTANT LANDSCAPE PNG (Per-Island Backdrop!)
     const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width, island.id);
     if (!drewSky) {
-      const skyBands = island.id === 'rawa'
-        ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
-        : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
+      const skyBands = island.id === 'sakura'
+        ? ['#38bdf8', '#7dd3fc', '#bae6fd', '#fce7f3', '#fbcfe8', '#fed7aa']
+        : island.id === 'rawa'
+          ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
+          : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
       const bandH = Math.ceil(horizonY / skyBands.length);
       skyBands.forEach((col, i) => {
         ctx.fillStyle = col;
@@ -1549,23 +1580,26 @@ export function createGameEngine(platform) {
       ctx.fillRect(tailX, sy - 6, 5, 12);
     }
 
-    // 3. GRAND TROPICAL PIXEL ISLAND — REAL 16-BIT PNG TERRAIN!
+    // 3. GRAND PIXEL TERRAIN — BEACH ISLAND vs RAWA LAGOON vs SAKURA ZEN STONE TERRACE!
+    const isRawa = island.id === 'rawa';
+    const isSakura = island.id === 'sakura';
     const islandDrawX = -24 - camX;
     const islandDrawW = 735;
-    const islandDrawH = 200;
-    const islandTopY = islandGroundY - 96;
+    const islandDrawH = isSakura ? 170 : 200;
+    const islandTopY = isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
 
-    // Gentle animated sea foam along the PNG beach shoreline
-    const foamShift = Math.round(Math.sin(time * 2.4) * 3);
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
-    ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
+    // Gentle animated sea foam along beach/lagoon shoreline (skipped on Sakura stone terrace!)
+    if (!isSakura) {
+      const foamShift = Math.round(Math.sin(time * 2.4) * 3);
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
+    }
 
-    const isRawa = island.id === 'rawa';
     const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH, island.id);
     if (!drewIsland) {
-      ctx.fillStyle = isRawa ? '#0f766e' : '#15803d';
+      ctx.fillStyle = isSakura ? '#57534e' : isRawa ? '#0f766e' : '#15803d';
       ctx.fillRect(Math.round(-camX), islandGroundY - 82, WORLD.islandEndX, 82);
-      ctx.fillStyle = isRawa ? '#99f6e4' : '#fde68a';
+      ctx.fillStyle = isSakura ? '#a8a29e' : isRawa ? '#99f6e4' : '#fde68a';
       ctx.fillRect(Math.round(-camX), islandGroundY, WORLD.islandEndX, 46);
     }
 
@@ -1576,39 +1610,53 @@ export function createGameEngine(platform) {
       }
     }
 
-    // TALL REAL PNG TREES framing the island (Beach Palms on Pulau Chibi vs Mystic Crystal Trees on Pulau Rawa!)
-    const treeKey = isRawa ? 'rawa_tree' : 'palm';
+    // TALL REAL PNG TREES framing the area (Beach Palms | Crystal Trees | Blooming Sakura Trees!)
+    const treeKey = isSakura ? 'sakura_tree' : isRawa ? 'rawa_tree' : 'palm';
     drawSoftShadow(124 - camX, islandGroundY + 3, 34, 8, 0.9, 1.3);
     drawSoftShadow(370 - camX, islandGroundY - 6, 40, 9, 0.85, 1.4);
     drawSoftShadow(606 - camX, islandGroundY + 5, 32, 8, 0.9, 1.3);
-    sprites.drawBuilding(ctx, treeKey, 124 - camX, islandGroundY + 2, 224, true, Math.sin(time * 1.4) * 0.022);
-    sprites.drawBuilding(ctx, treeKey, 370 - camX, islandGroundY - 8, 286, false, Math.sin(time * 1.6 + 1.5) * 0.020);
-    sprites.drawBuilding(ctx, treeKey, 606 - camX, islandGroundY + 4, 218, false, Math.sin(time * 1.5 + 3.0) * 0.022);
+    sprites.drawBuilding(ctx, treeKey, 124 - camX, islandGroundY + 2, isSakura ? 236 : 224, true, Math.sin(time * 1.4) * 0.018);
+    sprites.drawBuilding(ctx, treeKey, 370 - camX, islandGroundY - 8, isSakura ? 296 : 286, false, Math.sin(time * 1.6 + 1.5) * 0.016);
+    sprites.drawBuilding(ctx, treeKey, 606 - camX, islandGroundY + 4, isSakura ? 232 : 218, false, Math.sin(time * 1.5 + 3.0) * 0.018);
 
-    // Left Cliff Landmark: Beach Lighthouse on Pulau Chibi vs REAL PNG Mystic Crystal Lighthouse Tower on Pulau Rawa!
+    // Left Landmark: Beach Lighthouse | Mystic Crystal Tower | 3-Tier Vermilion Sakura Pagoda!
     const lhX = Math.round(70 - camX);
     drawSoftShadow(lhX, islandGroundY + 14, 58, 12, 1.0, 1.3);
-    sprites.drawBuilding(ctx, isRawa ? 'rawa_tower' : 'lighthouse', lhX, islandGroundY + 22, 276);
+    sprites.drawBuilding(
+      ctx,
+      isSakura ? 'sakura_pagoda' : isRawa ? 'rawa_tower' : 'lighthouse',
+      lhX,
+      islandGroundY + (isSakura ? 14 : 22),
+      isSakura ? 286 : 276
+    );
     if (isRawa) {
       drawRawaCrystalCluster(148, islandGroundY + 10, 1.05, true);
       drawRawaCrystalCluster(372, islandGroundY + 8, 1.15, false);
       drawRawaCrystalCluster(596, islandGroundY + 12, 1.05, true);
+    } else if (isSakura) {
+      // Mossy Stone Toro Lanterns & Shishi-Odoshi Bamboo Fountain along the Zen Terrace!
+      drawSoftShadow(142 - camX, islandGroundY + 10, 18, 5, 0.9, 0.8);
+      sprites.drawSakuraProp(ctx, 'lantern', 142 - camX, islandGroundY + 12, 82);
+      drawSoftShadow(372 - camX, islandGroundY + 10, 18, 5, 0.9, 0.8);
+      sprites.drawSakuraProp(ctx, 'lantern', 372 - camX, islandGroundY + 12, 82);
+      drawSoftShadow(584 - camX, islandGroundY + 12, 26, 6, 0.95, 0.8);
+      sprites.drawSakuraProp(ctx, 'fountain', 584 - camX, islandGroundY + 15, 86);
     }
 
-    // Cozy Festive String Lights (Warm Beach Bulbs on Chibi vs Glowing Mystic Crystal Lanterns on Rawa!)
-    drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5, isRawa);
-    drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6, isRawa);
-    drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6, isRawa);
+    // Cozy Festive String Lights (Warm Beach | Mystic Crystal | Festive Sakura Shrine Lanterns!)
+    drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5, island.id);
+    drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6, island.id);
+    drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6, island.id);
 
     // SCALED-UP REAL PNG BUILDINGS + PER-ISLAND UNIQUE CHIBI SHOPKEEPERS!
     drawPNGShop({
       worldX: WORLD.rodShopX,
       groundY: islandGroundY + 2,
-      buildingKey: isRawa ? 'rawa_rod_shop' : 'rod_shop',
-      npcKey: isRawa ? 'mbah_kris' : 'pak_tono',
-      title: isRawa ? 'PONDOK KRISTAL' : 'TOKO JORAN',
-      keeperName: isRawa ? 'Mbah Kristal' : 'Pak Tono',
-      accent: isRawa ? '#c084fc' : '#fb923c',
+      buildingKey: isSakura ? 'sakura_rod_shop' : isRawa ? 'rawa_rod_shop' : 'rod_shop',
+      npcKey: isSakura ? 'master_kenji' : isRawa ? 'mbah_kris' : 'pak_tono',
+      title: isSakura ? 'KEDAI BAMBU' : isRawa ? 'PONDOK KRISTAL' : 'TOKO JORAN',
+      keeperName: isSakura ? 'Master Kenji' : isRawa ? 'Mbah Kristal' : 'Pak Tono',
+      accent: isSakura ? '#f472b6' : isRawa ? '#c084fc' : '#fb923c',
       isRodShop: true,
       isNear: isAtRodShop(),
     });
@@ -1616,37 +1664,48 @@ export function createGameEngine(platform) {
     drawPNGShop({
       worldX: WORLD.fishShopX,
       groundY: islandGroundY + 2,
-      buildingKey: isRawa ? 'rawa_fish_shop' : 'fish_shop',
-      npcKey: isRawa ? 'mbok_teratai' : 'bu_sari',
-      title: isRawa ? 'PASAR TERATAI' : 'PASAR IKAN',
-      keeperName: isRawa ? 'Mbok Teratai' : 'Bu Sari',
-      accent: isRawa ? '#2dd4bf' : '#38bdf8',
+      buildingKey: isSakura ? 'sakura_fish_shop' : isRawa ? 'rawa_fish_shop' : 'fish_shop',
+      npcKey: isSakura ? 'chef_hana' : isRawa ? 'mbok_teratai' : 'bu_sari',
+      title: isSakura ? 'WARUNG KOI' : isRawa ? 'PASAR TERATAI' : 'PASAR IKAN',
+      keeperName: isSakura ? 'Chef Hana' : isRawa ? 'Mbok Teratai' : 'Bu Sari',
+      accent: isSakura ? '#fb7185' : isRawa ? '#2dd4bf' : '#38bdf8',
       isRodShop: false,
       isNear: isAtFishShop(),
     });
 
-    // REAL PNG WOODEN SIGNPOST at Island <-> Pier junction!
-    const signX = Math.round(WORLD.pierStartX - 24 - camX);
-    drawSoftShadow(signX, pierY + 12, 18, 5, 0.85, 0.8);
-    const drewSign = sprites.drawDockProp(ctx, 'signpost', signX, pierY + 14, 72);
-    if (!drewSign) {
-      ctx.fillStyle = '#451a03';
-      ctx.fillRect(signX - 2, pierY - 42, 5, 46);
+    // Area Junction Landmark: Vermilion Torii Gate on Sakura Shrine vs Wooden Signpost on Beach/Rawa!
+    const signX = Math.round(WORLD.pierStartX - 20 - camX);
+    if (isSakura) {
+      drawSoftShadow(signX, pierY + 12, 34, 7, 0.9, 0.9);
+      sprites.drawSakuraProp(ctx, 'torii', signX, pierY + 15, 132);
+      drawPixelBox(signX - 48, pierY - 126, 96, 16, 'rgba(15, 23, 42, 0.84)', '#f472b6');
+      ctx.fillStyle = '#fce7f3';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('◀ KUIL | JEMBATAN ▶', signX, pierY - 118);
+    } else {
+      drawSoftShadow(signX, pierY + 12, 18, 5, 0.85, 0.8);
+      const drewSign = sprites.drawDockProp(ctx, 'signpost', signX, pierY + 14, 72);
+      if (!drewSign) {
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(signX - 2, pierY - 42, 5, 46);
+      }
+      drawPixelBox(signX - 44, pierY - 68, 88, 16, 'rgba(15, 23, 42, 0.82)', '#b45309');
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('◀ TOKO | DERMAGA ▶', signX, pierY - 60);
     }
-    drawPixelBox(signX - 44, pierY - 68, 88, 16, 'rgba(15, 23, 42, 0.82)', '#b45309');
-    ctx.fillStyle = '#fef3c7';
-    ctx.font = `bold 9px ${FONT_FAMILY}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('◀ TOKO | DERMAGA ▶', signX, pierY - 60);
 
-    // 4. REAL 16-BIT PNG WOODEN PIER + UNDER-PIER WATER SHADOW + DOCK PROPS!
+    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier on Chibi/Rawa vs Red Temple Bridge on Sakura!)
     const pierDrawX = WORLD.pierStartX - camX;
     const pierDrawW = WORLD.pierEndX - WORLD.pierStartX + 12;
-    const pierDrawH = 168;
-    const pierTopY = pierY - 94;
+    const pierDrawH = isSakura ? 190 : 168;
+    const pierTopY = isSakura ? (pierY - 66) : (pierY - 94);
 
-    // Deep realistic cast shadow directly beneath the pier on the ocean water
+    // Deep realistic cast shadow directly beneath the pier/bridge on the water
     const pierShade = ctx.createLinearGradient(0, pierY + 18, 0, pierY + 92);
     pierShade.addColorStop(0, 'rgba(4, 15, 34, 0.48)');
     pierShade.addColorStop(0.55, 'rgba(4, 15, 34, 0.22)');
@@ -1654,7 +1713,7 @@ export function createGameEngine(platform) {
     ctx.fillStyle = pierShade;
     ctx.fillRect(Math.round(pierDrawX + 4), pierY + 18, Math.round(pierDrawW - 8), 74);
 
-    // REAL PNG Wooden Rowboat gently bobbing beside the pier + clickable Island Travel Hotspot!
+    // REAL PNG Wooden Rowboat gently bobbing beside the deck + clickable Island Travel Hotspot!
     const boatX = Math.round(WORLD.pierStartX + 172 - camX);
     const boatBob = Math.round(Math.sin(time * 2.1) * 3.5);
     worldHotspots.boat = { x: boatX - 58, y: pierY + 28 + boatBob, w: 116, h: 92 };
@@ -1667,38 +1726,56 @@ export function createGameEngine(platform) {
       ctx.fillRect(boatX - 44, pierY + 106 + boatBob, 88, 3);
     }
     if (boatX > -60 && boatX < width + 60) {
-      const tagTxt = island.id === 'rawa' ? '⛵ KE PULAU CHIBI' : '⛵ PINDAH PULAU';
-      drawPixelBox(boatX - 54, pierY + 116 + boatBob, 108, 17, 'rgba(15, 23, 42, 0.86)', '#2dd4bf');
+      const tagTxt = '⛵ PINDAH PULAU';
+      drawPixelBox(boatX - 54, pierY + 116 + boatBob, 108, 17, 'rgba(15, 23, 42, 0.86)', isSakura ? '#f472b6' : '#2dd4bf');
       ctx.font = `bold 9px ${FONT_FAMILY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#5eead4';
+      ctx.fillStyle = isSakura ? '#fbcfe8' : '#5eead4';
       ctx.fillText(tagTxt, boatX, pierY + 125 + boatBob);
     }
 
-    // REAL PNG Pier Deck (wooden planks, rope railing, mossy pilings, warm left lantern)
-    const drewPier = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, pierDrawW, pierDrawH);
+    // REAL PNG Deck (wooden pier on Chibi/Rawa | ornate vermilion Japanese temple bridge on Sakura!)
+    const drewPier = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, pierDrawW, pierDrawH, island.id);
     if (!drewPier) {
       drawPixelBox(pierDrawX, pierY, pierDrawW, 30, '#92400e', '#451a03', '#b45309');
     }
 
-    // REAL PNG Bait Barrel, Metal Bucket & Rope prop resting on pier + Rawa Pier Crystal!
-    drawSoftShadow(WORLD.pierStartX + 66 - camX, pierY + 12, 24, 6, 0.95, 0.7);
-    sprites.drawDockProp(ctx, 'barrel', WORLD.pierStartX + 66 - camX, pierY + 14, 58);
-    if (isRawa) {
-      drawRawaCrystalCluster(WORLD.pierStartX + 26, pierY + 14, 1.05, false);
-      drawRawaCrystalCluster(WORLD.pierEndX - 38, pierY + 14, 1.2, true);
-      // Drifting mystic firefly sparkles over Pulau Rawa Kristal
-      for (const ff of rawaFireflies) {
-        const fx = Math.round(ff.x + Math.sin(time * 1.4 + ff.phase) * 14 - camX);
-        if (fx < -10 || fx > width + 10) continue;
-        const fy = Math.round(ff.yBase * height + Math.cos(time * 1.9 + ff.phase) * 10);
-        const alpha = 0.40 + 0.50 * Math.abs(Math.sin(time * 3.2 + ff.phase));
+    // Deck Props (Stone Lanterns on Sakura Bridge vs Bait Barrel on Beach/Rawa + Rawa Crystals!)
+    if (isSakura) {
+      drawSoftShadow(WORLD.pierStartX + 44 - camX, pierY + 12, 18, 5, 0.9, 0.7);
+      sprites.drawSakuraProp(ctx, 'lantern', WORLD.pierStartX + 44 - camX, pierY + 14, 78);
+      drawSoftShadow(WORLD.pierEndX - 38 - camX, pierY + 12, 18, 5, 0.9, 0.7);
+      sprites.drawSakuraProp(ctx, 'lantern', WORLD.pierEndX - 38 - camX, pierY + 14, 78);
+      // Drifting Pink Cherry Blossom Petals fluttering in the spring breeze!
+      for (const pt of sakuraPetals) {
+        const px = ((pt.x + time * pt.speedX + Math.sin(time * 2.2 + pt.phase) * 18) % WORLD.width) - camX;
+        if (px < -12 || px > width + 12) continue;
+        const py = ((pt.yRatio * height + time * pt.speedY) % (height * 0.78));
         ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = ff.color;
-        ctx.fillRect(fx, fy, 3, 3);
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(Math.round(px), Math.round(py), pt.size, Math.max(2, pt.size - 1));
         ctx.restore();
+      }
+    } else {
+      drawSoftShadow(WORLD.pierStartX + 66 - camX, pierY + 12, 24, 6, 0.95, 0.7);
+      sprites.drawDockProp(ctx, 'barrel', WORLD.pierStartX + 66 - camX, pierY + 14, 58);
+      if (isRawa) {
+        drawRawaCrystalCluster(WORLD.pierStartX + 26, pierY + 14, 1.05, false);
+        drawRawaCrystalCluster(WORLD.pierEndX - 38, pierY + 14, 1.2, true);
+        // Drifting mystic firefly sparkles over Pulau Rawa Kristal
+        for (const ff of rawaFireflies) {
+          const fx = Math.round(ff.x + Math.sin(time * 1.4 + ff.phase) * 14 - camX);
+          if (fx < -10 || fx > width + 10) continue;
+          const fy = Math.round(ff.yBase * height + Math.cos(time * 1.9 + ff.phase) * 10);
+          const alpha = 0.40 + 0.50 * Math.abs(Math.sin(time * 3.2 + ff.phase));
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = ff.color;
+          ctx.fillRect(fx, fy, 3, 3);
+          ctx.restore();
+        }
       }
     }
 
@@ -2705,9 +2782,13 @@ export function createGameEngine(platform) {
 
   function drawBucketModal(width, height) {
     const atMarket = isAtFishShop();
-    const isRawa = store.getCurrentIsland().id === 'rawa';
+    const curIslId = store.getCurrentIsland().id;
     const title = atMarket
-      ? (isRawa ? `PASAR TERATAI — MBOK TERATAI (${store.state.bucket.length})` : `PASAR IKAN — BU SARI (${store.state.bucket.length})`)
+      ? (curIslId === 'sakura'
+          ? `WARUNG KOI — CHEF HANA (${store.state.bucket.length})`
+          : curIslId === 'rawa'
+            ? `PASAR TERATAI — MBOK TERATAI (${store.state.bucket.length})`
+            : `PASAR IKAN — BU SARI (${store.state.bucket.length})`)
       : `TAS IKAN (${store.state.bucket.length})`;
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, title, '#f59e0b');
     const summary = store.getSellableSummary();
@@ -2888,9 +2969,15 @@ export function createGameEngine(platform) {
 
   function drawShopModal(width, height) {
     const atShop = isAtRodShop();
-    const isRawa = store.getCurrentIsland().id === 'rawa';
+    const curIslId = store.getCurrentIsland().id;
     const tabTitle = shopTab === 'rods'
-      ? (atShop ? (isRawa ? 'PONDOK KRISTAL — MBAH KRISTAL' : 'TOKO JORAN — PAK TONO') : 'TOKO • JORAN')
+      ? (atShop
+          ? (curIslId === 'sakura'
+              ? 'KEDAI BAMBU — MASTER KENJI'
+              : curIslId === 'rawa'
+                ? 'PONDOK KRISTAL — MBAH KRISTAL'
+                : 'TOKO JORAN — PAK TONO')
+          : 'TOKO • JORAN')
       : shopTab === 'skins'
         ? 'TOKO • SKIN KARAKTER'
         : shopTab === 'pets'
@@ -3211,7 +3298,7 @@ export function createGameEngine(platform) {
     }
 
     // --- TAB 4: ISLAND TICKETS & ROOM LUCK PARTY ---
-    const totalEventH = 26 + ISLANDS.length * 108 + 170;
+    const totalEventH = 26 + ISLANDS.length * 108 + 190;
     modalMaxScroll = Math.max(0, totalEventH - listH);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
@@ -3255,11 +3342,12 @@ export function createGameEngine(platform) {
       ctx.font = `bold 10px ${FONT_FAMILY}`;
       ctx.fillText(isHere ? '● Kamu sedang di pulau ini' : unlocked ? 'Tiket sudah terbuka (Gratis PP)' : `Tiket Permanen: ${formatNum(isl.ticketPrice)} Koin`, mx + 22, ry + 78);
 
-      if (ry >= listTop - 10 && ry + cardH <= listTop + listH + 10) {
+      const islBtnY = ry + 56;
+      if (islBtnY >= listTop - 6 && islBtnY + 32 <= listTop + listH + 8) {
         const label = isHere ? 'DI SINI' : unlocked ? 'BERANGKAT' : `${formatNum(isl.ticketPrice)} K`;
         const fill = isHere ? '#0f766e' : unlocked ? '#0284c7' : canAfford ? '#16a34a' : '#475569';
         const highlight = isHere ? '#2dd4bf' : unlocked ? '#38bdf8' : canAfford ? '#4ade80' : '#64748b';
-        drawPixelButton(`isl_${isl.id}`, mx + mw - 106, ry + 56, 86, 32, label, {
+        drawPixelButton(`isl_${isl.id}`, mx + mw - 106, islBtnY, 86, 32, label, {
           fill, highlight, fontSize: 10,
           onClick: () => {
             if (isHere) return;
@@ -3338,56 +3426,72 @@ export function createGameEngine(platform) {
 
   function drawCollectionModal(width, height) {
     const prog = store.getCollectionProgress();
+    const tabAccentCol = collectionTab === 'sakura' ? '#f472b6' : collectionTab === 'rawa' ? '#2dd4bf' : '#c084fc';
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(
       width,
       height,
       `KOLEKSI IKAN (${prog.discovered}/${prog.total})`,
-      collectionTab === 'rawa' ? '#2dd4bf' : '#c084fc'
+      tabAccentCol
     );
 
-    // Separate Fish Index per Island (so Pulau Chibi & Pulau Rawa Kristal never mix!)
+    // Separate Fish Index per Island (Pulau Chibi | Rawa Kristal | Kuil Sakura never mix!)
     const chibiSpecies = FISH_SPECIES.filter((sp) => !sp.island || sp.island === 'all' || sp.island === 'chibi');
     const rawaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'rawa');
+    const sakuraSpecies = FISH_SPECIES.filter((sp) => sp.island === 'sakura');
     const chibiDisc = chibiSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
     const rawaDisc = rawaSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
+    const sakuraDisc = sakuraSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
 
-    const tabW = Math.floor((mw - 32) / 2);
-    drawPixelButton('col_tab_chibi', mx + 12, contentY, tabW, 30, `PULAU CHIBI (${chibiDisc}/${chibiSpecies.length})`, {
+    const tabGap = 6;
+    const tabW = Math.floor((mw - 24 - tabGap * 2) / 3);
+    drawPixelButton('col_tab_chibi', mx + 12, contentY, tabW, 30, `CHIBI (${chibiDisc}/${chibiSpecies.length})`, {
       fill: collectionTab === 'chibi' ? '#2563eb' : '#1e293b',
       highlight: collectionTab === 'chibi' ? '#60a5fa' : '#334155',
-      fontSize: 10,
+      fontSize: 9,
       onClick: () => {
         platform.sfx.playClick();
         collectionTab = 'chibi';
         modalScroll = 0;
       },
     });
-    drawPixelButton('col_tab_rawa', mx + 20 + tabW, contentY, tabW, 30, `RAWA KRISTAL (${rawaDisc}/${rawaSpecies.length})`, {
+    drawPixelButton('col_tab_rawa', mx + 12 + tabW + tabGap, contentY, tabW, 30, `RAWA (${rawaDisc}/${rawaSpecies.length})`, {
       fill: collectionTab === 'rawa' ? '#0d9488' : '#1e293b',
       highlight: collectionTab === 'rawa' ? '#2dd4bf' : '#334155',
-      fontSize: 10,
+      fontSize: 9,
       onClick: () => {
         platform.sfx.playClick();
         collectionTab = 'rawa';
         modalScroll = 0;
       },
     });
+    drawPixelButton('col_tab_sakura', mx + 12 + (tabW + tabGap) * 2, contentY, tabW, 30, `SAKURA (${sakuraDisc}/${sakuraSpecies.length})`, {
+      fill: collectionTab === 'sakura' ? '#db2777' : '#1e293b',
+      highlight: collectionTab === 'sakura' ? '#f472b6' : '#334155',
+      fontSize: 9,
+      onClick: () => {
+        platform.sfx.playClick();
+        collectionTab = 'sakura';
+        modalScroll = 0;
+      },
+    });
 
-    const activeList = collectionTab === 'rawa' ? rawaSpecies : chibiSpecies;
-    const activeDisc = collectionTab === 'rawa' ? rawaDisc : chibiDisc;
+    const activeList = collectionTab === 'sakura' ? sakuraSpecies : collectionTab === 'rawa' ? rawaSpecies : chibiSpecies;
+    const activeDisc = collectionTab === 'sakura' ? sakuraDisc : collectionTab === 'rawa' ? rawaDisc : chibiDisc;
     const pbY = contentY + 38;
     const pbW = mw - 24;
     drawPixelBox(mx + 12, pbY, pbW, 18, '#1e293b', '#334155');
-    ctx.fillStyle = collectionTab === 'rawa' ? '#14b8a6' : '#a855f7';
+    ctx.fillStyle = collectionTab === 'sakura' ? '#ec4899' : collectionTab === 'rawa' ? '#14b8a6' : '#a855f7';
     ctx.fillRect(mx + 12, pbY, Math.round(pbW * (activeDisc / Math.max(1, activeList.length))), 18);
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      collectionTab === 'rawa'
-        ? `Eksklusif Pulau Rawa: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
-        : `Pulau Chibi: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`,
+      collectionTab === 'sakura'
+        ? `Eksklusif Kuil Sakura: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
+        : collectionTab === 'rawa'
+          ? `Eksklusif Pulau Rawa: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
+          : `Pulau Chibi: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`,
       mx + mw / 2,
       pbY + 9
     );
@@ -3441,13 +3545,15 @@ export function createGameEngine(platform) {
           : `??? (Tier ${sp.minTier})`;
       ctx.fillText(shortName, cx + cardW / 2, cy + 79);
 
-      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.island === 'rawa' ? '#2dd4bf' : '#334155');
+      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.island === 'sakura' ? '#f472b6' : sp.island === 'rawa' ? '#2dd4bf' : '#334155');
       ctx.font = `9px ${FONT_FAMILY}`;
       const subTxt = unlocked
         ? `${record.count}x • ${record.maxKg}kg`
-        : sp.island === 'rawa'
-          ? 'Eksklusif Rawa'
-          : 'Belum dapat';
+        : sp.island === 'sakura'
+          ? 'Eksklusif Sakura'
+          : sp.island === 'rawa'
+            ? 'Eksklusif Rawa'
+            : 'Belum dapat';
       ctx.fillText(subTxt, cx + cardW / 2, cy + 95);
     });
 
