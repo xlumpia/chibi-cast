@@ -124,10 +124,14 @@ const SKIN_SHEET_MAP = {
 };
 
 const NPC_CELLS = {
-  pak_tono: { col: 0, row: 0 },
-  bu_sari:  { col: 1, row: 0 },
-  mika:     { col: 0, row: 1 },
-  raka:     { col: 1, row: 1 },
+  pak_tono:     { sheet: 'npcs',     col: 0, row: 0 },
+  bu_sari:      { sheet: 'npcs',     col: 1, row: 0 },
+  mika:         { sheet: 'npcs',     col: 0, row: 1 },
+  raka:         { sheet: 'npcs',     col: 1, row: 1 },
+  mbah_kris:    { sheet: 'npcsRawa', col: 0, row: 0 },
+  mbok_teratai: { sheet: 'npcsRawa', col: 1, row: 0 },
+  luna:         { sheet: 'npcsRawa', col: 0, row: 1 },
+  kiko:         { sheet: 'npcsRawa', col: 1, row: 1 },
 };
 
 const BUILDING_CELLS = {
@@ -170,6 +174,7 @@ export function createSpriteBank(platform) {
     playerSultan:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     pets:         { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
     npcs:         { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
+    npcsRawa:     { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
     buildings:    { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
     fish:         { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
     fishExtra:    { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
@@ -201,22 +206,23 @@ export function createSpriteBank(platform) {
   loadSheet('playerPirate',     './assets/player_pirate_sheet.png');
   loadSheet('playerDinoPink',   './assets/player_dino_pink_sheet.png');
   loadSheet('playerDino',       './assets/player_dino_sheet.png');
-  loadSheet('playerQueen',      './assets/player_queen_sheet.png');
-  loadSheet('playerMermaid',    './assets/player_mermaid_sheet.png');
-  loadSheet('playerSultan',     './assets/player_sultan_sheet.png');
-  loadSheet('pets',         './assets/pets_sheet.png');
-  loadSheet('npcs',         './assets/npcs_sheet.png');
-  loadSheet('buildings',    './assets/buildings_sheet.png');
-  loadSheet('fish',         './assets/fish_sheet.png');
-  loadSheet('fishExtra',    './assets/fish_extra_sheet.png');
-  loadSheet('fishIsland2',  './assets/fish_island2_sheet.png');
-  loadSheet('rods',         './assets/rods_sheet.png');
-  loadSheet('dockProps',    './assets/dock_props.png');
-  loadSheet('island',       './assets/island_terrain.png');
-  loadSheet('island2',      './assets/island2_terrain.png');
-  loadSheet('pier',         './assets/pier_deck.png');
-  loadSheet('sky',          './assets/sky_bg.png');
-  loadSheet('sky2',         './assets/sky_bg_2.png');
+  loadSheet('playerQueen',      './assets/player_queen_sheet.png?v=4');
+  loadSheet('playerMermaid',    './assets/player_mermaid_sheet.png?v=4');
+  loadSheet('playerSultan',     './assets/player_sultan_sheet.png?v=4');
+  loadSheet('pets',             './assets/pets_sheet.png');
+  loadSheet('npcs',             './assets/npcs_sheet.png');
+  loadSheet('npcsRawa',         './assets/npcs_rawa_sheet.png?v=4');
+  loadSheet('buildings',        './assets/buildings_sheet.png');
+  loadSheet('fish',             './assets/fish_sheet.png');
+  loadSheet('fishExtra',        './assets/fish_extra_sheet.png');
+  loadSheet('fishIsland2',      './assets/fish_island2_sheet.png');
+  loadSheet('rods',             './assets/rods_sheet.png');
+  loadSheet('dockProps',        './assets/dock_props.png');
+  loadSheet('island',           './assets/island_terrain.png');
+  loadSheet('island2',          './assets/island2_terrain.png?v=4');
+  loadSheet('pier',             './assets/pier_deck.png');
+  loadSheet('sky',              './assets/sky_bg.png');
+  loadSheet('sky2',             './assets/sky_bg_2.png?v=4');
 
   function getIconSprite(name, primary = '#fbbf24') {
     const key = `icon:${name}:${primary}`;
@@ -298,9 +304,10 @@ export function createSpriteBank(platform) {
   function drawNPC(ctx, npcKey, centerX, footY, size = 84, flipX = false) {
     const cell = NPC_CELLS[npcKey];
     if (!cell) return;
+    const sheet = images[cell.sheet] && images[cell.sheet].ready ? images[cell.sheet] : images.npcs;
     const dx = centerX - size / 2;
     const dy = footY - size;
-    const ok = drawAtlasCell(ctx, images.npcs, cell.col, cell.row, dx, dy, size, size, flipX);
+    const ok = drawAtlasCell(ctx, sheet, cell.col, cell.row, dx, dy, size, size, flipX);
     if (!ok) {
       ctx.fillStyle = '#f472b6';
       ctx.fillRect(Math.round(centerX - 16), Math.round(footY - 42), 32, 42);

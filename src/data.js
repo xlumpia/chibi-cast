@@ -384,29 +384,43 @@ export const FISH_SPECIES = [
   },
 ];
 
-// Simulated hangout peers on the pier
+// Simulated hangout peers on Pulau Chibi & Pulau Rawa Kristal
 export const HANGOUT_PEERS = [
   {
     id: 'peer_mika',
+    island: 'chibi',
     name: 'Mika',
+    npcKey: 'mika',
     worldX: 745,
-    hatColor: '#f43f5e',
-    shirtColor: '#fda4af',
-    hairColor: '#451a03',
     rodId: 'carbon',
-    rodColor: '#1e3a8a',
     phaseOffset: 0.4,
   },
   {
     id: 'peer_raka',
+    island: 'chibi',
     name: 'Raka',
+    npcKey: 'raka',
     worldX: 1065,
-    hatColor: '#0ea5e9',
-    shirtColor: '#7dd3fc',
-    hairColor: '#1e293b',
     rodId: 'golden',
-    rodColor: '#b45309',
     phaseOffset: 2.3,
+  },
+  {
+    id: 'peer_luna',
+    island: 'rawa',
+    name: 'Luna',
+    npcKey: 'luna',
+    worldX: 735,
+    rodId: 'cosmic',
+    phaseOffset: 1.1,
+  },
+  {
+    id: 'peer_kiko',
+    island: 'rawa',
+    name: 'Kiko',
+    npcKey: 'kiko',
+    worldX: 1075,
+    rodId: 'golden',
+    phaseOffset: 3.1,
   },
 ];
 

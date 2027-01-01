@@ -166,10 +166,25 @@ export function createGameEngine(platform) {
   }));
   const peers = HANGOUT_PEERS.map((p) => ({
     ...p,
-    npcKey: p.id === 'peer_mika' ? 'mika' : 'raka',
+    island: p.island || 'chibi',
+    npcKey: p.npcKey || (p.id === 'peer_mika' ? 'mika' : 'raka'),
     bubbleTimer: 2.5 + Math.random() * 5,
     bubbleDuration: 0,
     bubbleSpecies: null,
+  }));
+  const rawaLotusPads = [
+    { x: 678, yOff: 44, pink: true,  phase: 0.3 },
+    { x: 862, yOff: 62, pink: false, phase: 1.7 },
+    { x: 966, yOff: 38, pink: true,  phase: 2.8 },
+    { x: 1122, yOff: 56, pink: true, phase: 4.1 },
+    { x: 560, yOff: 72, pink: false, phase: 5.2 },
+    { x: 1020, yOff: 92, pink: true, phase: 0.9 },
+  ];
+  const rawaFireflies = Array.from({ length: 16 }, (_, i) => ({
+    x: 60 + i * 74,
+    yBase: 0.34 + (i % 4) * 0.05,
+    phase: i * 1.1,
+    color: i % 2 === 0 ? '#5eead4' : '#f0abfc',
   }));
 
   function getLayoutMetrics(height) {
@@ -526,13 +541,16 @@ export function createGameEngine(platform) {
       bobberY: fishing.bobberY,
     });
 
+    const curIslandId = store.getCurrentIsland().id;
     for (const peer of peers) {
+      if (peer.island !== curIslandId) continue;
       if (peer.bubbleDuration > 0) {
         peer.bubbleDuration -= dt;
       } else {
         peer.bubbleTimer -= dt;
         if (peer.bubbleTimer <= 0) {
-          peer.bubbleSpecies = FISH_SPECIES[Math.floor(Math.random() * Math.min(14, FISH_SPECIES.length))];
+          const pool = FISH_SPECIES.filter((f) => !f.island || f.island === 'all' || f.island === curIslandId);
+          peer.bubbleSpecies = pool[Math.floor(Math.random() * pool.length)] || FISH_SPECIES[0];
           peer.bubbleDuration = 3.5;
           peer.bubbleTimer = 5.5 + Math.random() * 7.0;
           spawnRipple(peer.worldX, pierY + 95, 22);
@@ -759,7 +777,74 @@ export function createGameEngine(platform) {
     ctx.fill();
   }
 
-  function drawStringLights(x1World, y1, x2World, y2, bulbCount = 6) {
+  function drawRawaCrystalCluster(worldX, baseY, scale = 1.0, isViolet = false) {
+    const sx = Math.round(worldX - camX);
+    const { width } = platform.getSize();
+    if (sx < -80 || sx > width + 80) return;
+
+    const dark = isViolet ? '#6d28d9' : '#0f766e';
+    const mid = isViolet ? '#c084fc' : '#2dd4bf';
+    const hi = isViolet ? '#f3e8ff' : '#ccfbf1';
+    const w1 = Math.round(14 * scale);
+    const h1 = Math.round(38 * scale);
+
+    drawSoftShadow(sx, baseY + 2, 16 * scale, 4 * scale, 0.8, 0.7);
+    // Main center shard
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(sx - w1 / 2 - 2, baseY - h1, w1 + 4, h1);
+    ctx.fillRect(sx - w1 / 4 - 1, baseY - h1 - Math.round(7 * scale), w1 / 2 + 2, Math.round(7 * scale));
+    ctx.fillStyle = dark;
+    ctx.fillRect(sx - w1 / 2, baseY - h1 + 2, w1, h1 - 2);
+    ctx.fillStyle = mid;
+    ctx.fillRect(sx - w1 / 2, baseY - h1 + 2, Math.round(w1 * 0.55), h1 - 2);
+    ctx.fillRect(sx - w1 / 4, baseY - h1 - Math.round(5 * scale), Math.round(w1 * 0.5), Math.round(7 * scale));
+    ctx.fillStyle = hi;
+    ctx.fillRect(sx - w1 / 2 + 2, baseY - h1 + 4, Math.max(2, Math.round(3 * scale)), h1 - 8);
+
+    // Side smaller crystal shard
+    const w2 = Math.round(10 * scale);
+    const h2 = Math.round(22 * scale);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(sx + w1 / 2, baseY - h2, w2 + 2, h2);
+    ctx.fillStyle = isViolet ? '#2dd4bf' : '#c084fc';
+    ctx.fillRect(sx + w1 / 2 + 1, baseY - h2 + 2, w2 - 1, h2 - 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(sx + w1 / 2 + 2, baseY - h2 + 4, 2, h2 - 7);
+  }
+
+  function drawRawaLotusPad(worldX, waterY, hasPinkFlower, phase) {
+    const sx = Math.round(worldX - camX);
+    const { width } = platform.getSize();
+    if (sx < -40 || sx > width + 40) return;
+    const bob = Math.round(Math.sin(time * 2.2 + phase) * 2);
+    const y = Math.round(waterY + bob);
+
+    ctx.fillStyle = '#065f46';
+    ctx.fillRect(sx - 15, y - 3, 30, 8);
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(sx - 13, y - 4, 26, 6);
+    ctx.fillStyle = '#34d399';
+    ctx.fillRect(sx - 9, y - 4, 14, 2);
+    // Tiny V notch in lily pad
+    ctx.fillStyle = '#0f766e';
+    ctx.fillRect(sx + 7, y - 2, 5, 3);
+
+    if (hasPinkFlower) {
+      ctx.fillStyle = '#db2777';
+      ctx.fillRect(sx - 6, y - 10, 12, 6);
+      ctx.fillStyle = '#f9a8d4';
+      ctx.fillRect(sx - 4, y - 12, 8, 6);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(sx - 2, y - 10, 4, 3);
+    } else {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(sx - 5, y - 10, 10, 5);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(sx - 2, y - 9, 4, 3);
+    }
+  }
+
+  function drawStringLights(x1World, y1, x2World, y2, bulbCount = 6, isRawa = false) {
     const x1 = x1World - camX;
     const x2 = x2World - camX;
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.85)';
@@ -771,12 +856,19 @@ export function createGameEngine(platform) {
     ctx.quadraticCurveTo(midX, midY, x2, y2);
     ctx.stroke();
 
-    const colors = [
-      { hex: '#fde047', rgb: '253, 224, 71' },
-      { hex: '#fb923c', rgb: '251, 146, 60' },
-      { hex: '#38bdf8', rgb: '56, 189, 248' },
-      { hex: '#f472b6', rgb: '244, 114, 182' },
-    ];
+    const colors = isRawa
+      ? [
+          { hex: '#2dd4bf', rgb: '45, 212, 191' },
+          { hex: '#c084fc', rgb: '192, 132, 252' },
+          { hex: '#f472b6', rgb: '244, 114, 182' },
+          { hex: '#5eead4', rgb: '94, 234, 212' },
+        ]
+      : [
+          { hex: '#fde047', rgb: '253, 224, 71' },
+          { hex: '#fb923c', rgb: '251, 146, 60' },
+          { hex: '#38bdf8', rgb: '56, 189, 248' },
+          { hex: '#f472b6', rgb: '244, 114, 182' },
+        ];
     for (let i = 1; i < bulbCount; i++) {
       const t = i / bulbCount;
       const omt = 1 - t;
@@ -1279,12 +1371,20 @@ export function createGameEngine(platform) {
     ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
     ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
 
+    const isRawa = island.id === 'rawa';
     const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH, island.id);
     if (!drewIsland) {
-      ctx.fillStyle = '#15803d';
+      ctx.fillStyle = isRawa ? '#0f766e' : '#15803d';
       ctx.fillRect(Math.round(-camX), islandGroundY - 82, WORLD.islandEndX, 82);
-      ctx.fillStyle = '#fde68a';
+      ctx.fillStyle = isRawa ? '#99f6e4' : '#fde68a';
       ctx.fillRect(Math.round(-camX), islandGroundY, WORLD.islandEndX, 46);
+    }
+
+    // Floating blooming Lotus Lily Pads on Pulau Rawa Kristal lagoon!
+    if (isRawa) {
+      for (const pad of rawaLotusPads) {
+        drawRawaLotusPad(pad.x, pierY + pad.yOff, pad.pink, pad.phase);
+      }
     }
 
     // TALL REAL PNG TROPICAL PALM TREES framing the island (with soft grounded shadows!)
@@ -1295,25 +1395,32 @@ export function createGameEngine(platform) {
     sprites.drawBuilding(ctx, 'palm', 370 - camX, islandGroundY - 8, 286, false, Math.sin(time * 1.6 + 1.5) * 0.020);
     sprites.drawBuilding(ctx, 'palm', 606 - camX, islandGroundY + 4, 218, false, Math.sin(time * 1.5 + 3.0) * 0.022);
 
-    // TALL REAL PNG LIGHTHOUSE on left cliff (soft shadow; volumetric beam drawn in lighting pass!)
+    // Left Cliff Landmark: Beach Lighthouse on Pulau Chibi vs Giant Glowing Crystal Monolith on Pulau Rawa Kristal!
     const lhX = Math.round(70 - camX);
-    drawSoftShadow(lhX, islandGroundY + 14, 58, 12, 1.0, 1.3);
-    sprites.drawBuilding(ctx, 'lighthouse', lhX, islandGroundY + 22, 276);
+    if (isRawa) {
+      drawRawaCrystalCluster(76, islandGroundY + 14, 3.3, false);
+      drawRawaCrystalCluster(148, islandGroundY + 10, 1.35, true);
+      drawRawaCrystalCluster(372, islandGroundY + 8, 1.45, false);
+      drawRawaCrystalCluster(596, islandGroundY + 12, 1.3, true);
+    } else {
+      drawSoftShadow(lhX, islandGroundY + 14, 58, 12, 1.0, 1.3);
+      sprites.drawBuilding(ctx, 'lighthouse', lhX, islandGroundY + 22, 276);
+    }
 
-    // Cozy Festive String Lights linking Lighthouse -> Toko Joran -> Pasar Ikan -> Pier Lantern!
-    drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5);
-    drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6);
-    drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6);
+    // Cozy Festive String Lights (Warm Beach Bulbs on Chibi vs Glowing Mystic Crystal Lanterns on Rawa!)
+    drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5, isRawa);
+    drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6, isRawa);
+    drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6, isRawa);
 
-    // SCALED-UP REAL PNG BUILDINGS + MATCHING-SCALE CHIBI SHOPKEEPERS!
+    // SCALED-UP REAL PNG BUILDINGS + PER-ISLAND UNIQUE CHIBI SHOPKEEPERS!
     drawPNGShop({
       worldX: WORLD.rodShopX,
       groundY: islandGroundY + 2,
       buildingKey: 'rod_shop',
-      npcKey: 'pak_tono',
-      title: 'TOKO JORAN',
-      keeperName: 'Pak Tono',
-      accent: '#fb923c',
+      npcKey: isRawa ? 'mbah_kris' : 'pak_tono',
+      title: isRawa ? 'PONDOK KRISTAL' : 'TOKO JORAN',
+      keeperName: isRawa ? 'Mbah Kristal' : 'Pak Tono',
+      accent: isRawa ? '#c084fc' : '#fb923c',
       isRodShop: true,
       isNear: isAtRodShop(),
     });
@@ -1322,10 +1429,10 @@ export function createGameEngine(platform) {
       worldX: WORLD.fishShopX,
       groundY: islandGroundY + 2,
       buildingKey: 'fish_shop',
-      npcKey: 'bu_sari',
-      title: 'PASAR IKAN',
-      keeperName: 'Bu Sari',
-      accent: '#38bdf8',
+      npcKey: isRawa ? 'mbok_teratai' : 'bu_sari',
+      title: isRawa ? 'PASAR TERATAI' : 'PASAR IKAN',
+      keeperName: isRawa ? 'Mbok Teratai' : 'Bu Sari',
+      accent: isRawa ? '#2dd4bf' : '#38bdf8',
       isRodShop: false,
       isNear: isAtFishShop(),
     });
@@ -1387,9 +1494,25 @@ export function createGameEngine(platform) {
       drawPixelBox(pierDrawX, pierY, pierDrawW, 30, '#92400e', '#451a03', '#b45309');
     }
 
-    // REAL PNG Bait Barrel, Metal Bucket & Rope prop resting on pier + soft shadow
+    // REAL PNG Bait Barrel, Metal Bucket & Rope prop resting on pier + Rawa Pier Crystal!
     drawSoftShadow(WORLD.pierStartX + 66 - camX, pierY + 12, 24, 6, 0.95, 0.7);
     sprites.drawDockProp(ctx, 'barrel', WORLD.pierStartX + 66 - camX, pierY + 14, 58);
+    if (isRawa) {
+      drawRawaCrystalCluster(WORLD.pierStartX + 26, pierY + 14, 1.05, false);
+      drawRawaCrystalCluster(WORLD.pierEndX - 38, pierY + 14, 1.2, true);
+      // Drifting mystic firefly sparkles over Pulau Rawa Kristal
+      for (const ff of rawaFireflies) {
+        const fx = Math.round(ff.x + Math.sin(time * 1.4 + ff.phase) * 14 - camX);
+        if (fx < -10 || fx > width + 10) continue;
+        const fy = Math.round(ff.yBase * height + Math.cos(time * 1.9 + ff.phase) * 10);
+        const alpha = 0.40 + 0.50 * Math.abs(Math.sin(time * 3.2 + ff.phase));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = ff.color;
+        ctx.fillRect(fx, fy, 3, 3);
+        ctx.restore();
+      }
+    }
 
     // Tap-to-walk destination marker
     if (player.walkTargetX !== null && fishing.phase === 'idle') {
@@ -1400,8 +1523,9 @@ export function createGameEngine(platform) {
       ctx.fillRect(tx - 3, pierY + 8 + bounce, 6, 3);
     }
 
-    // 5. HANGOUT PEER CHIBIS ON PIER (Scaled up to match Player + Holding Real PNG Rods!)
+    // 5. PER-ISLAND HANGOUT PEER CHIBIS ON PIER (Mika & Raka on Chibi | Luna & Kiko on Rawa!)
     for (const peer of peers) {
+      if (peer.island !== island.id) continue;
       const px = Math.round(peer.worldX - camX);
       if (px < -90 || px > width + 90) continue;
 
@@ -2360,8 +2484,9 @@ export function createGameEngine(platform) {
 
   function drawBucketModal(width, height) {
     const atMarket = isAtFishShop();
+    const isRawa = store.getCurrentIsland().id === 'rawa';
     const title = atMarket
-      ? `PASAR IKAN — BU SARI (${store.state.bucket.length})`
+      ? (isRawa ? `PASAR TERATAI — MBOK TERATAI (${store.state.bucket.length})` : `PASAR IKAN — BU SARI (${store.state.bucket.length})`)
       : `TAS IKAN (${store.state.bucket.length})`;
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, title, '#f59e0b');
     const summary = store.getSellableSummary();
@@ -2542,8 +2667,9 @@ export function createGameEngine(platform) {
 
   function drawShopModal(width, height) {
     const atShop = isAtRodShop();
+    const isRawa = store.getCurrentIsland().id === 'rawa';
     const tabTitle = shopTab === 'rods'
-      ? (atShop ? 'TOKO JORAN — PAK TONO' : 'TOKO • JORAN')
+      ? (atShop ? (isRawa ? 'PONDOK KRISTAL — MBAH KRISTAL' : 'TOKO JORAN — PAK TONO') : 'TOKO • JORAN')
       : shopTab === 'skins'
         ? 'TOKO • SKIN KARAKTER'
         : shopTab === 'pets'
