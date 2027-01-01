@@ -38,6 +38,7 @@ export function createGameEngine(platform) {
   let lastTs = 0;
   let activeModal = store.state.characterChosen ? null : 'charSelect'; // null | 'charSelect' | 'profile' | 'bucket' | 'shop' | 'collection' | 'leaderboard' | 'catch'
   let pendingCharId = store.state.characterId || 'boy';
+  let pendingName = '';
   let leaderboardTab = 'friends';
   let modalScroll = 0;
   let modalMaxScroll = 0;
@@ -1187,13 +1188,16 @@ export function createGameEngine(platform) {
       rodTipY = held.tipY;
     }
 
-    // Player Name Badge
+    // Player Name Badge (shows your chosen nickname!)
+    const myTagRaw = store.state.playerName && store.state.playerName !== 'Kamu' ? store.state.playerName : 'KAMU';
+    const myTag = myTagRaw.length > 11 ? myTagRaw.slice(0, 10) + '…' : myTagRaw;
+    const myTagW = Math.max(60, myTag.length * 7 + 22);
     ctx.font = `bold 11px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-    ctx.fillRect(playerScreenX - 30, footY - pSize - 14 + idleBob, 60, 15);
+    ctx.fillRect(Math.round(playerScreenX - myTagW / 2), footY - pSize - 14 + idleBob, myTagW, 15);
     ctx.fillStyle = '#fde047';
-    ctx.fillText('★ KAMU', playerScreenX, footY - pSize - 6 + idleBob);
+    ctx.fillText(`★ ${myTag}`, playerScreenX, footY - pSize - 6 + idleBob);
 
     // 7. Ripples
     for (const rp of ripples) {
@@ -2200,13 +2204,15 @@ export function createGameEngine(platform) {
   }
 
   function drawCharSelectModal(width, height) {
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.80)';
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
     ctx.fillRect(0, 0, width, height);
 
-    const mw = Math.min(352, width - 24);
-    const mh = 342;
+    const netStatus = net.getStatus();
+    const displayName = pendingName || netStatus.playerName || store.state.playerName || 'Pemancing';
+    const mw = Math.min(356, width - 22);
+    const mh = platform.isTikTok ? 350 : 422;
     const mx = Math.round((width - mw) / 2);
-    const my = Math.round((height - mh) / 2 - 12);
+    const my = Math.round((height - mh) / 2 - 10);
 
     drawPixelBox(mx, my, mw, mh, '#0f172a', '#fbbf24', '#1e293b');
     ctx.fillStyle = '#1e293b';
@@ -2217,34 +2223,81 @@ export function createGameEngine(platform) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fef08a';
-    ctx.font = `bold 16px ${FONT_FAMILY}`;
-    ctx.fillText('★ PILIH KARAKTERMU ★', mx + mw / 2, my + 24);
+    ctx.font = `bold 15px ${FONT_FAMILY}`;
+    ctx.fillText('★ BUAT PEMANCINGMU ★', mx + mw / 2, my + 24);
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = `11px ${FONT_FAMILY}`;
-    ctx.fillText('Pilih pemancing chibi favoritmu untuk memulai!', mx + mw / 2, my + 66);
+    let cardsTopY = my + 82;
 
-    drawCharacterChoiceCards(mx, my + 82, mw, pendingCharId, (charId) => {
+    if (!platform.isTikTok) {
+      // Nickname setup box right on first join!
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText('NAMA PEMANCING (Tap untuk ganti):', mx + 14, my + 64);
+
+      const inputY = my + 76;
+      const inputW = mw - 28;
+      const inputH = 38;
+      drawPixelBox(mx + 14, inputY, inputW, inputH, '#1e293b', '#38bdf8');
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 13px ${FONT_FAMILY}`;
+      const shownName = displayName.length > 16 ? displayName.slice(0, 15) + '…' : displayName;
+      ctx.fillText(shownName, mx + 26, inputY + inputH / 2);
+
+      const openNameEditor = () => {
+        platform.sfx.playClick();
+        const entered = platform.promptNickname?.(displayName);
+        if (entered) {
+          pendingName = entered;
+          platform.sfx.playCoin();
+        }
+      };
+
+      registerButton('onboarding_name_box', mx + 14, inputY, inputW - 76, inputH, openNameEditor);
+      drawPixelButton('onboarding_name_btn', mx + mw - 88, inputY + 5, 68, 28, 'UBAH', {
+        fill: '#2563eb',
+        highlight: '#60a5fa',
+        fontSize: 10,
+        onClick: openNameEditor,
+      });
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText('PILIH KARAKTER:', mx + 14, my + 132);
+      cardsTopY = my + 144;
+    } else {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = `11px ${FONT_FAMILY}`;
+      ctx.fillText('Pilih pemancing chibi favoritmu untuk memulai!', mx + mw / 2, my + 66);
+    }
+
+    drawCharacterChoiceCards(mx, cardsTopY, mw, pendingCharId, (charId) => {
       pendingCharId = charId;
       platform.sfx.playClick();
     });
 
-    drawPixelButton('confirm_char', mx + 24, my + 264, mw - 48, 44, 'MULAI MEMANCING!', {
+    const confirmY = cardsTopY + 182;
+    drawPixelButton('confirm_char', mx + 24, confirmY, mw - 48, 44, 'MULAI MEMANCING!', {
       fill: '#16a34a',
       highlight: '#4ade80',
       fontSize: 14,
       onClick: () => {
+        const chosenName = (pendingName || netStatus.playerName || 'Pemancing').trim().slice(0, 16);
         store.setCharacter(pendingCharId);
+        net.setPlayerName(chosenName);
         activeModal = null;
         player.happyTimer = 1.6;
         platform.sfx.playCatch(false);
-        addFloatText(width / 2, height * 0.36, pendingCharId === 'girl' ? 'HALO PEMANCING PUTRI!' : 'HALO PEMANCING PUTRA!', '#fef08a');
+        addFloatText(width / 2, height * 0.36, `HALO, ${chosenName.toUpperCase()}!`, '#fef08a');
       },
     });
 
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#94a3b8';
     ctx.font = `10px ${FONT_FAMILY}`;
-    ctx.fillText('Bisa diganti kapan saja di menu PROFIL.', mx + mw / 2, my + mh - 14);
+    ctx.fillText('Nama & karakter bisa diganti kapan saja di PROFIL.', mx + mw / 2, my + mh - 14);
   }
 
   function drawProfileModal(width, height) {

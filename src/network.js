@@ -178,6 +178,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   // --- Mode 2: HTTPS Hangout Sync (Vercel Serverless + Supabase!) ---
   async function runHttpSyncOnce() {
     if (httpPollInFlight || !CONFIG.SERVER_HTTP_URL || !localPlayerId) return;
+    if (!store.state.characterChosen) return;
     httpPollInFlight = true;
     try {
       const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1, isWalking: false, fishingPhase: 'idle' };
@@ -337,6 +338,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
 
   function syncScore() {
     if (!localPlayerId || !CONFIG.SERVER_HTTP_URL) return;
+    if (!store.state.characterChosen || store.state.points <= 0) return;
     const rod = store.getEquippedRod();
     platform.httpRequest({
       url: `${CONFIG.SERVER_HTTP_URL}/api/score`,
@@ -378,12 +380,25 @@ export function createNetworkManager(platform, store, callbacks = {}) {
 
   function setPlayerName(newName) {
     const clean = String(newName || '').trim().slice(0, 16);
-    if (!clean) return;
-    localPlayerName = clean;
-    store.state.playerName = clean;
-    store.save();
+    if (clean) {
+      localPlayerName = clean;
+      store.state.playerName = clean;
+      store.save();
+    }
     syncScore();
-    if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
+    if (connected && socket) {
+      const rod = store.getEquippedRod();
+      const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1 };
+      socket.send(JSON.stringify({
+        type: 'join',
+        playerId: localPlayerId,
+        name: localPlayerName,
+        characterId: store.state.characterId,
+        rodId: rod.id,
+        x: Math.round(local.x || 895),
+        facing: local.facing || 1,
+      }));
+    } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
       runHttpSyncOnce();
     }
   }
