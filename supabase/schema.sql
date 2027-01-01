@@ -15,7 +15,7 @@ create table if not exists public.leaderboard (
 create index if not exists idx_leaderboard_points
   on public.leaderboard (points desc);
 
--- 2. Hangout Room Peers Table (lightweight HTTPS multiplayer sync)
+-- 2. Hangout Room Peers Table (lightweight HTTPS multiplayer sync + held fish + chat bubble)
 create table if not exists public.room_peers (
   player_id text primary key,
   room text not null default 'dermaga-1',
@@ -33,16 +33,36 @@ create table if not exists public.room_peers (
   last_catch_rarity text,
   last_catch_kg real,
   last_catch_at bigint not null default 0,
+  held_species_id text,
+  held_kg real,
+  chat_text text,
+  chat_at bigint not null default 0,
   last_seen timestamptz not null default now()
 );
 
 create index if not exists idx_room_peers_room_seen
   on public.room_peers (room, last_seen desc);
 
--- 3. Enable Row Level Security & grant privileges to Vercel backend service_role
+-- 3. Room Chat History Table
+create table if not exists public.room_chat (
+  id bigserial primary key,
+  room text not null default 'dermaga-1',
+  player_id text not null,
+  name text not null,
+  text text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_room_chat_room_id
+  on public.room_chat (room, id desc);
+
+-- 4. Enable Row Level Security & grant privileges to Vercel backend service_role
 alter table public.leaderboard enable row level security;
 alter table public.room_peers enable row level security;
+alter table public.room_chat enable row level security;
 
 grant usage on schema public to service_role;
 grant select, insert, update, delete on table public.leaderboard to service_role;
 grant select, insert, update, delete on table public.room_peers to service_role;
+grant select, insert, update, delete on table public.room_chat to service_role;
+grant usage, select on sequence public.room_chat_id_seq to service_role;

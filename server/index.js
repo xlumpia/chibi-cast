@@ -75,6 +75,15 @@ function getSortedLeaderboard(limit = 30) {
 
 // Multiplayer Hangout Rooms: Map<roomName, Map<playerId, { client, state }>>
 const rooms = new Map();
+const roomChats = new Map(); // Map<roomName, Array<{ id, playerId, name, text, at }>>
+
+function appendRoomChat(roomName, msgObj) {
+  if (!roomChats.has(roomName)) roomChats.set(roomName, []);
+  const list = roomChats.get(roomName);
+  list.push(msgObj);
+  if (list.length > 25) list.splice(0, list.length - 25);
+  return msgObj;
+}
 
 function getOrCreateRoom(requestedRoom = 'dermaga-1') {
   const safeBase = String(requestedRoom || 'dermaga-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'dermaga-1';
@@ -220,6 +229,32 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/chat' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const safeRoom = String(body.room || 'dermaga-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'dermaga-1';
+      const text = String(body.text || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+      if (!body.playerId || !text) {
+        sendJson(res, 400, { ok: false, error: 'playerId and text required' });
+        return;
+      }
+      const message = appendRoomChat(safeRoom, {
+        id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        playerId: String(body.playerId).slice(0, 48),
+        name: String(body.name || 'Pemancing').slice(0, 18),
+        text,
+        at: Date.now(),
+      });
+      if (rooms.has(safeRoom)) {
+        broadcastRoom(rooms.get(safeRoom), { type: 'room_chat', message }, message.playerId);
+      }
+      sendJson(res, 200, { ok: true, message });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return;
+  }
+
   // --- Static Frontend Serving (for local browser dev preview) ---
   const safePath = pathname === '/' ? '/index.html' : pathname;
   const fullPath = path.resolve(PROJECT_ROOT, '.' + safePath);
@@ -273,6 +308,9 @@ attachWebSocketServer(server, '/ws', (client, req) => {
         fishingPhase: 'idle',
         bobberX: 0,
         bobberY: 0,
+        heldFish: msg.heldFish && msg.heldFish.speciesId
+          ? { speciesId: String(msg.heldFish.speciesId).slice(0, 24), kg: Number(msg.heldFish.kg) || 1 }
+          : null,
       };
 
       // Replace stale socket if reconnecting with same playerId
@@ -293,6 +331,7 @@ attachWebSocketServer(server, '/ws', (client, req) => {
         playerId,
         onlineCount: room.size,
         peers: existingPeers,
+        chats: roomChats.get(roomName) || [],
       }));
 
       broadcastRoom(room, {
@@ -316,11 +355,28 @@ attachWebSocketServer(server, '/ws', (client, req) => {
       if (msg.fishingPhase) s.fishingPhase = String(msg.fishingPhase).slice(0, 16);
       if (Number.isFinite(msg.bobberX)) s.bobberX = Math.round(msg.bobberX);
       if (Number.isFinite(msg.bobberY)) s.bobberY = Math.round(msg.bobberY);
+      if ('heldFish' in msg) {
+        s.heldFish = msg.heldFish && msg.heldFish.speciesId
+          ? { speciesId: String(msg.heldFish.speciesId).slice(0, 24), kg: Number(msg.heldFish.kg) || 1 }
+          : null;
+      }
 
       broadcastRoom(room, {
         type: 'peer_state',
         peer: s,
       }, playerId);
+    } else if (msg.type === 'chat') {
+      const s = entry.state;
+      const text = String(msg.text || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+      if (!text) return;
+      const message = appendRoomChat(roomName, {
+        id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        playerId,
+        name: s.name,
+        text,
+        at: Date.now(),
+      });
+      broadcastRoom(room, { type: 'room_chat', message }, playerId);
     } else if (msg.type === 'catch') {
       const s = entry.state;
       if (Number.isFinite(msg.totalPoints)) {

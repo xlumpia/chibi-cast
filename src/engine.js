@@ -4,7 +4,7 @@
  * Pure Canvas 2D rendering (zero DOM/HTML UI) for seamless TikTok Mini Games compatibility.
  */
 
-import { WORLD, RODS, FISH_SPECIES, RARITIES, HANGOUT_PEERS } from './data.js';
+import { WORLD, RODS, FISH_SPECIES, RARITIES, HANGOUT_PEERS, QUICK_CHATS } from './data.js';
 import { createSpriteBank, PLAYER_FRAMES } from './sprites.js';
 import { createGameState } from './state.js';
 import { createNetworkManager } from './network.js';
@@ -42,6 +42,8 @@ export function createGameEngine(platform) {
   let leaderboardTab = 'friends';
   let modalScroll = 0;
   let modalMaxScroll = 0;
+  let chatPanelOpen = false;
+  let chatPanelRect = null;
 
   // Daytime Lighting & Shadow Configuration (permanent sunny coastal daytime)
   const lightState = {
@@ -238,6 +240,13 @@ export function createGameEngine(platform) {
       walkTo(WORLD.defaultPlayerX);
       return;
     }
+    if (store.clearHeldFish()) {
+      net.notifyHeldFishChanged();
+    }
+    if (chatPanelOpen) {
+      chatPanelOpen = false;
+      net.setChatOpen(false);
+    }
     const { height } = platform.getSize();
     const { pierY } = getLayoutMetrics(height);
     const rod = store.getEquippedRod();
@@ -423,7 +432,7 @@ export function createGameEngine(platform) {
       } else {
         peer.bubbleTimer -= dt;
         if (peer.bubbleTimer <= 0) {
-          peer.bubbleSpecies = FISH_SPECIES[Math.floor(Math.random() * 6)];
+          peer.bubbleSpecies = FISH_SPECIES[Math.floor(Math.random() * Math.min(14, FISH_SPECIES.length))];
           peer.bubbleDuration = 3.5;
           peer.bubbleTimer = 5.5 + Math.random() * 7.0;
           spawnRipple(peer.worldX, pierY + 95, 22);
@@ -737,6 +746,155 @@ export function createGameEngine(platform) {
       ctx.font = `bold 10px ${FONT_FAMILY}`;
       ctx.fillText(isRodShop ? '▼ BUKA TOKO' : '▼ JUAL IKAN', sx, signY - 19 + bounce);
     }
+  }
+
+  function drawHeldFishOnPlayer(screenX, footY, charSize, bobY, facing, heldFish) {
+    if (!heldFish || !heldFish.species) return { topY: footY - charSize + bobY, isOverhead: false };
+    const sp = heldFish.species;
+    const rarity = RARITIES[sp.rarity] || RARITIES.common;
+    const kg = Math.max(0.05, Number(heldFish.kg) || 0.5);
+
+    let drawW;
+    let drawH;
+    let fx;
+    let fy;
+    let isOverhead = false;
+
+    if (kg >= 12) {
+      // Big / Giant trophy fish -> HELD ABOVE THE HEAD!!
+      isOverhead = true;
+      const t = clamp((kg - 12) / 95, 0, 1);
+      drawW = Math.round(lerp(72, 118, Math.sqrt(t)));
+      drawH = Math.round(drawW * 0.75);
+      fx = screenX;
+      fy = Math.round(footY - charSize - drawH * 0.36 + bobY + Math.sin(time * 4.0) * 2);
+    } else if (kg >= 3) {
+      // Medium fish -> held prominently in front with both hands
+      const t = clamp((kg - 3) / 9, 0, 1);
+      drawW = Math.round(lerp(48, 66, t));
+      drawH = Math.round(drawW * 0.75);
+      fx = Math.round(screenX + facing * 14);
+      fy = Math.round(footY - 40 + bobY + Math.sin(time * 4.5) * 1.5);
+    } else {
+      // Small fish / trash -> held neatly beside hand
+      const t = clamp(kg / 3, 0, 1);
+      drawW = Math.round(lerp(30, 44, t));
+      drawH = Math.round(drawW * 0.75);
+      fx = Math.round(screenX + facing * 22);
+      fy = Math.round(footY - 26 + bobY + Math.sin(time * 5.0) * 1.2);
+    }
+
+    // Prestige glow aura behind Legendary / Mythic / Secret held fish!
+    if (rarity.order >= 5) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pulse = 0.88 + 0.12 * Math.sin(time * 6);
+      const glowR = Math.round(drawW * 0.62 * pulse);
+      const inner = rarity.order === 7
+        ? 'rgba(45, 212, 191, 0.45)'
+        : rarity.order === 6
+          ? 'rgba(251, 113, 133, 0.42)'
+          : 'rgba(251, 191, 36, 0.38)';
+      drawRadialGlow(fx, fy, glowR, inner, 'rgba(255, 255, 255, 0.08)');
+      ctx.restore();
+    }
+
+    // Cute raised pixel arms holding big overhead fish
+    if (isOverhead) {
+      const armColor = '#fde68a';
+      const armOutline = '#0f172a';
+      const armY = Math.round(footY - charSize + 10 + bobY);
+      const armTopY = Math.round(fy + drawH * 0.24);
+      const armH = Math.max(8, armY - armTopY);
+      for (const side of [-1, 1]) {
+        const ax = Math.round(screenX + side * 16);
+        ctx.fillStyle = armOutline;
+        ctx.fillRect(ax - 4, armTopY - 1, 8, armH + 2);
+        ctx.fillStyle = armColor;
+        ctx.fillRect(ax - 2, armTopY, 4, armH);
+      }
+    }
+
+    sprites.drawFish(ctx, sp, fx, fy, drawW, drawH, false, facing < 0);
+
+    // Compact kg + rarity pill directly under giant overhead fish
+    if (isOverhead) {
+      const badgeText = `${kg} kg`;
+      const bw = Math.max(46, badgeText.length * 6 + 12);
+      const bx = Math.round(fx - bw / 2);
+      const by = Math.round(fy + drawH * 0.34);
+      drawPixelBox(bx, by, bw, 13, 'rgba(15, 23, 42, 0.88)', rarity.border);
+      ctx.font = `bold 8px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = rarity.color;
+      ctx.fillText(badgeText, fx, by + 7);
+    }
+
+    const topY = isOverhead ? Math.round(fy - drawH * 0.52) : Math.round(footY - charSize + bobY);
+    return { topY, isOverhead };
+  }
+
+  function wrapChatLines(text, maxChars = 20) {
+    const clean = String(text || '').trim();
+    if (!clean) return [];
+    if (clean.length <= maxChars) return [clean];
+    const words = clean.split(' ');
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      if (!cur) {
+        cur = w.slice(0, maxChars);
+      } else if ((cur + ' ' + w).length <= maxChars) {
+        cur += ' ' + w;
+      } else {
+        lines.push(cur);
+        cur = w.slice(0, maxChars);
+        if (lines.length === 1) break;
+      }
+    }
+    if (cur && lines.length < 2) lines.push(cur);
+    if (lines.length === 2 && clean.length > lines.join(' ').length) {
+      lines[1] = lines[1].slice(0, maxChars - 1) + '…';
+    }
+    return lines;
+  }
+
+  function drawChatBubble(screenX, anchorBottomY, text, timer, canvasWidth) {
+    if (!text || timer <= 0) return;
+    const lines = wrapChatLines(text, 20);
+    if (lines.length === 0) return;
+
+    const alpha = clamp(timer / 0.8, 0, 1);
+    const maxLen = Math.max(...lines.map((l) => l.length));
+    const bw = Math.max(54, maxLen * 6.6 + 18);
+    const bh = lines.length === 1 ? 22 : 34;
+    const bx = clamp(Math.round(screenX - bw / 2), 8, Math.max(8, canvasWidth - bw - 8));
+    const by = Math.max(76, Math.round(anchorBottomY - bh - 8));
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawPixelBox(bx, by, bw, bh, '#f8fafc', '#0f172a');
+
+    // Speech bubble downward pixel pointer
+    const tailX = clamp(Math.round(screenX), bx + 10, bx + bw - 10);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(tailX - 4, by + bh, 8, 3);
+    ctx.fillRect(tailX - 2, by + bh + 3, 4, 3);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(tailX - 2, by + bh - 1, 4, 4);
+
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    if (lines.length === 1) {
+      ctx.fillText(lines[0], bx + bw / 2, by + bh / 2);
+    } else {
+      ctx.fillText(lines[0], bx + bw / 2, by + 11);
+      ctx.fillText(lines[1], bx + bw / 2, by + 23);
+    }
+    ctx.restore();
   }
 
   function getPlayerFrame() {
@@ -1100,13 +1258,16 @@ export function createGameEngine(platform) {
       drawSoftShadow(rx, pierY + 9, 22, 6, 1.0, 0.72);
       sprites.drawPlayer(ctx, rpFrame, rx, rpFootY + rpBob, rpSize, rp.facing < 0, rp.characterId);
 
-      // Remote player's real PNG rod & active fishing line!
-      if (!isRpHappy) {
-        const rpOnPier = rp.displayX >= WORLD.pierStartX + 16;
+      // Rod is HIDDEN when holding a fish OR when walking on the island; visible on the pier!
+      const rpOnPier = rp.displayX >= WORLD.pierStartX + 14;
+      const rpHasHeldFish = Boolean(rp.heldFish && rp.heldFish.species);
+      const rpShowRod = !isRpHappy && !rpHasHeldFish && (rpOnPier || (rp.fishingPhase && rp.fishingPhase !== 'idle'));
+
+      if (rpShowRod) {
         const rpHandX = rx + rp.facing * (isRpReeling ? 15 : 13);
         const rpHandY = rpFootY - 24 + rpBob;
-        const rpAngle = isRpReeling ? -0.32 : isRpCasting ? 0.25 : rpOnPier ? 0.04 : -0.22;
-        const rpRod = sprites.drawHeldRod(ctx, rp.rodId || 'bamboo', rpHandX, rpHandY, rpOnPier ? 68 : 56, rp.facing, rpAngle);
+        const rpAngle = isRpReeling ? -0.32 : isRpCasting ? 0.25 : 0.04;
+        const rpRod = sprites.drawHeldRod(ctx, rp.rodId || 'bamboo', rpHandX, rpHandY, 68, rp.facing, rpAngle);
 
         if (rp.fishingPhase && rp.fishingPhase !== 'idle' && rp.bobberX > 0) {
           const rbx = Math.round(rp.bobberX - camX);
@@ -1124,29 +1285,38 @@ export function createGameEngine(platform) {
         }
       }
 
-      // Online player name badge with green dot
+      // Held fish shown off by remote player (weight-scaled + overhead pose if heavy!)
+      const rpHeldInfo = rpHasHeldFish
+        ? drawHeldFishOnPlayer(rx, rpFootY, rpSize, rpBob, rp.facing, rp.heldFish)
+        : { topY: rpFootY - rpSize + rpBob, isOverhead: false };
+
+      // Online player name badge with green dot (shifts cleanly above overhead fish!)
       const label = rp.name.length > 12 ? rp.name.slice(0, 11) + '…' : rp.name;
       const tagW = Math.max(54, label.length * 7 + 18);
+      const rpTagY = rpHeldInfo.topY - 17;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-      ctx.fillRect(Math.round(rx - tagW / 2), rpFootY - rpSize - 15 + rpBob, tagW, 15);
+      ctx.fillRect(Math.round(rx - tagW / 2), rpTagY, tagW, 15);
       ctx.fillStyle = '#4ade80';
-      ctx.fillRect(Math.round(rx - tagW / 2 + 5), rpFootY - rpSize - 10 + rpBob, 5, 5);
+      ctx.fillRect(Math.round(rx - tagW / 2 + 5), rpTagY + 5, 5, 5);
       ctx.font = `bold 10px ${FONT_FAMILY}`;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#a7f3d0';
-      ctx.fillText(label, Math.round(rx - tagW / 2 + 13), rpFootY - rpSize - 7 + rpBob);
+      ctx.fillText(label, Math.round(rx - tagW / 2 + 13), rpTagY + 8);
 
-      // Catch speech bubble when remote player catches a fish!
-      if (rp.bubbleDuration > 0 && rp.bubbleSpecies) {
+      // Chat speech bubble OR catch speech bubble above remote player's head!
+      if (rp.chatTimer > 0 && rp.chatText) {
+        drawChatBubble(rx, rpTagY, rp.chatText, rp.chatTimer, width);
+      } else if (rp.bubbleDuration > 0 && rp.bubbleSpecies) {
         const bx = rx - 28;
-        const by = rpFootY - rpSize - 56 + rpBob;
+        const by = rpTagY - 40;
         drawPixelBox(bx, by, 56, 36, '#ffffff', '#0f172a');
         sprites.drawFish(ctx, rp.bubbleSpecies, bx + 28, by + 18, 42, 30);
       }
     }
 
-    // 6. PLAYER CHIBI ANGLER (8-Frame Animated PNG + REAL PNG Upgradable Fishing Rod!)
+    // 6. PLAYER CHIBI ANGLER (8-Frame Animated PNG + REAL PNG Upgradable Fishing Rod / Held Trophy Fish!)
     const rod = store.getEquippedRod();
+    const myHeldFish = store.getHeldFish();
     const playerScreenX = Math.round(player.x - camX);
     const isReeling = fishing.phase === 'reeling';
     const isCasting = fishing.phase === 'casting' || fishing.phase === 'bite';
@@ -1169,35 +1339,45 @@ export function createGameEngine(platform) {
     const dir = player.facing;
     sprites.drawPlayer(ctx, frameIdx, playerScreenX, footY + idleBob, pSize, dir < 0, store.state.characterId);
 
-    // REAL PNG Fishing Rod anchored right in player's hand!
+    // REAL PNG Fishing Rod: HIDDEN when holding a fish OR when on the island; visible on the pier!
     let rodTipX = playerScreenX + dir * 48;
     let rodTipY = footY - 68 + idleBob;
-    if (!isHappy) {
+    const showMyRod = !isHappy && !myHeldFish && (isOnPier() || fishing.phase !== 'idle');
+    if (showMyRod) {
       const handX = playerScreenX + dir * (isReeling ? 15 : isCasting ? 18 : 13);
       const handY = footY - 24 + idleBob;
       const rodAngle = isReeling
         ? (-0.32 - rarityOrder * 0.04 + Math.sin(time * 18) * 0.08)
         : isCasting
           ? 0.28
-          : isOnPier()
-            ? 0.04
-            : -0.22;
-      const rodSize = isOnPier() ? 70 : 58;
-      const held = sprites.drawHeldRod(ctx, rod.id, handX, handY, rodSize, dir, rodAngle);
+          : 0.04;
+      const held = sprites.drawHeldRod(ctx, rod.id, handX, handY, 70, dir, rodAngle);
       rodTipX = held.tipX;
       rodTipY = held.tipY;
     }
 
-    // Player Name Badge (shows your chosen nickname!)
+    // Held fish shown off by local player (scales by kg; overhead pose when heavy!)
+    const myHeldInfo = (!isHappy && myHeldFish && fishing.phase === 'idle')
+      ? drawHeldFishOnPlayer(playerScreenX, footY, pSize, idleBob, dir, myHeldFish)
+      : { topY: footY - pSize + idleBob, isOverhead: false };
+
+    // Player Name Badge (shifts cleanly above overhead fish!)
     const myTagRaw = store.state.playerName && store.state.playerName !== 'Kamu' ? store.state.playerName : 'KAMU';
     const myTag = myTagRaw.length > 11 ? myTagRaw.slice(0, 10) + '…' : myTagRaw;
     const myTagW = Math.max(60, myTag.length * 7 + 22);
+    const myTagY = myHeldInfo.topY - 16;
     ctx.font = `bold 11px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
-    ctx.fillRect(Math.round(playerScreenX - myTagW / 2), footY - pSize - 14 + idleBob, myTagW, 15);
+    ctx.fillRect(Math.round(playerScreenX - myTagW / 2), myTagY, myTagW, 15);
     ctx.fillStyle = '#fde047';
-    ctx.fillText(`★ ${myTag}`, playerScreenX, footY - pSize - 6 + idleBob);
+    ctx.fillText(`★ ${myTag}`, playerScreenX, myTagY + 8);
+
+    // Local Player Chat Speech Bubble right above their head!
+    const myBubble = net.getLocalChatBubble();
+    if (myBubble && myBubble.timer > 0 && myBubble.text) {
+      drawChatBubble(playerScreenX, myTagY, myBubble.text, myBubble.timer, width);
+    }
 
     // 7. Ripples
     for (const rp of ripples) {
@@ -1315,32 +1495,58 @@ export function createGameEngine(platform) {
     const shortRod = rod.name.length > 16 ? rod.name.slice(0, 15) + '…' : rod.name;
     ctx.fillText(shortRod, rightX + 10, topY + 36);
 
-    // Compact World Mini-Map Bar + BGM & SFX Toggle Buttons
-    const mapW = Math.min(202, width - 126);
-    const mapX = pad;
-    const mapY = topY + 58;
-    drawPixelBox(mapX, mapY, mapW, 22, 'rgba(15, 23, 42, 0.82)', '#334155');
+    // Collapsible Room Chat Toggle Bar (replaces Minimap UI!) + BGM & SFX Toggle Buttons
+    const barY = topY + 58;
+    const chatBtnW = 86;
+    const unread = net.getUnreadChatCount();
+    const chats = net.getChatMessages();
+    const latestChat = chats.length > 0 ? chats[chats.length - 1] : null;
 
-    const islandRatio = WORLD.islandEndX / WORLD.width;
-    ctx.fillStyle = '#15803d';
-    ctx.fillRect(mapX + 4, mapY + 13, Math.round((mapW - 8) * islandRatio), 5);
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(mapX + 4 + Math.round((mapW - 8) * islandRatio), mapY + 13, Math.round((mapW - 8) * (1 - islandRatio)), 5);
+    drawPixelButton('chat_toggle', pad, barY - 1, chatBtnW, 24, chatPanelOpen ? 'CHAT ▲' : 'CHAT ▼', {
+      fill: chatPanelOpen ? '#0284c7' : '#1e293b',
+      highlight: chatPanelOpen ? '#38bdf8' : '#475569',
+      fontSize: 10,
+      onClick: () => {
+        if (activeModal) return;
+        platform.sfx.playClick();
+        chatPanelOpen = !chatPanelOpen;
+        net.setChatOpen(chatPanelOpen);
+      },
+    });
 
-    ctx.font = `bold 8px ${FONT_FAMILY}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fb923c';
-    ctx.fillText('JORAN', mapX + 4 + (WORLD.rodShopX / WORLD.width) * (mapW - 8), mapY + 7);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText('PASAR', mapX + 4 + (WORLD.fishShopX / WORLD.width) * (mapW - 8), mapY + 7);
-    ctx.fillStyle = '#fde68a';
-    ctx.fillText('DERMAGA', mapX + 4 + (920 / WORLD.width) * (mapW - 8), mapY + 7);
+    if (unread > 0 && !chatPanelOpen) {
+      const badgeTxt = unread > 9 ? '9+' : String(unread);
+      drawPixelBox(pad + chatBtnW - 14, barY - 6, 18, 13, '#dc2626', '#0f172a');
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 8px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeTxt, pad + chatBtnW - 5, barY + 1);
+    }
 
-    const dotX = Math.round(mapX + 4 + (player.x / WORLD.width) * (mapW - 8));
-    ctx.fillStyle = '#fde047';
-    ctx.fillRect(dotX - 3, mapY + 11, 6, 8);
+    // Compact 1-line latest chat ticker beside CHAT button when collapsed
+    const tickerX = pad + chatBtnW + 6;
+    const tickerW = width - pad - 98 - tickerX;
+    if (!chatPanelOpen && tickerW >= 70) {
+      drawPixelBox(tickerX, barY, tickerW, 22, 'rgba(15, 23, 42, 0.78)', '#334155');
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      const maxChars = Math.max(8, Math.floor((tickerW - 12) / 6.2));
+      const preview = latestChat
+        ? `${latestChat.name}: ${latestChat.text}`
+        : 'Tap CHAT untuk ngobrol!';
+      ctx.fillStyle = latestChat ? '#e2e8f0' : '#94a3b8';
+      ctx.fillText(preview.length > maxChars ? preview.slice(0, maxChars - 1) + '…' : preview, tickerX + 6, barY + 11);
+      registerButton('chat_ticker', tickerX, barY, tickerW, 22, () => {
+        if (activeModal) return;
+        platform.sfx.playClick();
+        chatPanelOpen = true;
+        net.setChatOpen(true);
+      });
+    }
 
-    drawPixelButton('bgm_toggle', width - pad - 92, mapY - 1, 44, 24, platform.bgm.muted ? 'OFF' : 'BGM', {
+    drawPixelButton('bgm_toggle', width - pad - 92, barY - 1, 44, 24, platform.bgm.muted ? 'OFF' : 'BGM', {
       fill: platform.bgm.muted ? '#475569' : '#2563eb',
       highlight: platform.bgm.muted ? '#64748b' : '#60a5fa',
       fontSize: 10,
@@ -1351,7 +1557,7 @@ export function createGameEngine(platform) {
       },
     });
 
-    drawPixelButton('mute', width - pad - 42, mapY - 1, 42, 24, platform.sfx.muted ? 'MUTE' : 'SFX', {
+    drawPixelButton('mute', width - pad - 42, barY - 1, 42, 24, platform.sfx.muted ? 'MUTE' : 'SFX', {
       fill: platform.sfx.muted ? '#475569' : '#0f766e',
       highlight: platform.sfx.muted ? '#64748b' : '#14b8a6',
       fontSize: 10,
@@ -1360,6 +1566,114 @@ export function createGameEngine(platform) {
         if (!platform.sfx.muted) platform.sfx.playClick();
       },
     });
+  }
+
+  function drawRoomChatPanel(width, height) {
+    chatPanelRect = null;
+    if (!chatPanelOpen || activeModal) return;
+
+    const pad = 12;
+    const panelW = Math.min(340, width - pad * 2);
+    const panelH = platform.isTikTok ? 196 : 226;
+    const px = pad;
+    const py = 98;
+    chatPanelRect = { x: px, y: py, w: panelW, h: panelH };
+
+    const netStatus = net.getStatus();
+    drawPixelBox(px, py, panelW, panelH, 'rgba(15, 23, 42, 0.92)', '#38bdf8');
+
+    // Header
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(px, py, panelW, 28);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(px, py + 27, panelW, 2);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillText(`ROOM CHAT • ${netStatus.room} (${netStatus.onlineCount} Online)`, px + 10, py + 14);
+
+    drawPixelButton('chat_close', px + panelW - 26, py + 4, 20, 20, 'X', {
+      fill: '#dc2626',
+      highlight: '#f87171',
+      fontSize: 10,
+      onClick: () => {
+        platform.sfx.playClick();
+        chatPanelOpen = false;
+        net.setChatOpen(false);
+      },
+    });
+
+    // Recent messages list (last 6 messages)
+    const msgTop = py + 34;
+    const msgBoxH = 104;
+    drawPixelBox(px + 8, msgTop, panelW - 16, msgBoxH, 'rgba(2, 6, 23, 0.65)', '#334155');
+
+    const allChats = net.getChatMessages();
+    const recent = allChats.slice(-6);
+    if (recent.length === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748b';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText('Belum ada chat. Sapa pemancing lain!', px + panelW / 2, msgTop + msgBoxH / 2);
+    } else {
+      const maxLineChars = Math.max(24, Math.floor((panelW - 32) / 6.1));
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      recent.forEach((m, i) => {
+        const my = msgTop + 11 + i * 16;
+        const namePart = `${m.name}: `;
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillStyle = m.isMe ? '#fde047' : '#7dd3fc';
+        ctx.fillText(namePart, px + 14, my);
+
+        const nameW = ctx.measureText(namePart).width;
+        const remainChars = Math.max(8, maxLineChars - namePart.length);
+        const txt = m.text.length > remainChars ? m.text.slice(0, remainChars - 1) + '…' : m.text;
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(txt, px + 14 + nameW, my);
+      });
+    }
+
+    // 1-Tap Quick Chat Chips (works great on Mobile & TikTok!)
+    const quickY = msgTop + msgBoxH + 8;
+    const chipLabels = QUICK_CHATS.slice(0, 4);
+    const chipGap = 5;
+    const chipW = Math.floor((panelW - 16 - chipGap * (chipLabels.length - 1)) / chipLabels.length);
+    chipLabels.forEach((phrase, idx) => {
+      const cx = px + 8 + idx * (chipW + chipGap);
+      const shortLbl = phrase.length > 10 ? phrase.slice(0, 9) + '…' : phrase;
+      drawPixelButton(`qchat_${idx}`, cx, quickY, chipW, 24, shortLbl, {
+        fill: '#1e293b',
+        highlight: '#475569',
+        textColor: '#e2e8f0',
+        fontSize: 9,
+        onClick: () => {
+          platform.sfx.playClick();
+          net.sendChat(phrase);
+        },
+      });
+    });
+
+    // Custom Chat Input button (Browser/Mobile Web)
+    if (!platform.isTikTok) {
+      const inputY = quickY + 32;
+      drawPixelButton('chat_type_btn', px + 8, inputY, panelW - 16, 30, '✎ TULIS PESAN CHAT...', {
+        fill: '#2563eb',
+        highlight: '#60a5fa',
+        fontSize: 11,
+        onClick: () => {
+          platform.sfx.playClick();
+          const typed = platform.promptChat?.();
+          if (typed) {
+            net.sendChat(typed);
+            platform.sfx.playCoin();
+          }
+        },
+      });
+    }
   }
 
   function drawActionAndWalkControls(width, height) {
@@ -1452,6 +1766,34 @@ export function createGameEngine(platform) {
 
     const centerX = fishing.phase === 'idle' ? startX + arrowW + gap : Math.round((width - Math.min(240, width - 60)) / 2);
     const mainW = fishing.phase === 'idle' ? centerW : Math.min(240, width - 60);
+
+    // Floating Held-Fish Status Pill above action buttons (lets player stow fish in 1 tap!)
+    const activeHeld = store.getHeldFish();
+    if (fishing.phase === 'idle' && !activeModal && activeHeld) {
+      const pillW = Math.min(310, width - 28);
+      const pillX = Math.round((width - pillW) / 2);
+      const pillY = btnY - 34;
+      const hr = RARITIES[activeHeld.species.rarity] || RARITIES.common;
+      drawPixelBox(pillX, pillY, pillW, 26, 'rgba(15, 23, 42, 0.88)', hr.border);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillStyle = hr.color;
+      const poseLbl = activeHeld.kg >= 12 ? '▲ ' : '';
+      const infoTxt = `${poseLbl}PAMER: ${activeHeld.species.name} (${activeHeld.kg}kg)`;
+      ctx.fillText(infoTxt.length > 30 ? infoTxt.slice(0, 29) + '…' : infoTxt, pillX + 10, pillY + 13);
+
+      drawPixelButton('stow_held_btn', pillX + pillW - 62, pillY + 3, 56, 20, 'TARUH', {
+        fill: '#475569',
+        highlight: '#64748b',
+        fontSize: 9,
+        onClick: () => {
+          platform.sfx.playClick();
+          store.clearHeldFish();
+          net.notifyHeldFishChanged();
+        },
+      });
+    }
 
     if (fishing.phase === 'idle') {
       if (isAtFishShop()) {
@@ -1626,14 +1968,16 @@ export function createGameEngine(platform) {
       activeModal = null;
       return;
     }
-    const { caught, isNew, isRecordKg } = res;
-    const rarity = RARITIES[caught.species.rarity];
+    const { caught, entry, isNew, isRecordKg } = res;
+    const rarity = RARITIES[caught.species.rarity] || RARITIES.common;
+    const bucketItem = entry ? store.state.bucket.find((b) => b.uid === entry.uid) : null;
+    const isFav = Boolean(bucketItem && bucketItem.favorite);
 
     ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
     ctx.fillRect(0, 0, width, height);
 
-    const mw = Math.min(336, width - 32);
-    const mh = 382;
+    const mw = Math.min(342, width - 28);
+    const mh = 414;
     const mx = Math.round((width - mw) / 2);
     const my = Math.round((height - mh) / 2 - 10);
 
@@ -1642,10 +1986,15 @@ export function createGameEngine(platform) {
     ctx.fillStyle = rarity.bg;
     ctx.fillRect(mx, my, mw, 42);
     ctx.fillStyle = rarity.color;
-    ctx.font = `bold 15px ${FONT_FAMILY}`;
+    ctx.font = `bold 14px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`★ DAPAT IKAN ${rarity.label}! ★`, mx + mw / 2, my + 21);
+    const headerTxt = caught.species.rarity === 'trash'
+      ? '✦ DAPAT SAMPAH LAUT... ✦'
+      : caught.species.rarity === 'secret'
+        ? '❖ DAPAT SECRET ANOMALI!! ❖'
+        : `★ DAPAT IKAN ${rarity.label}! ★`;
+    ctx.fillText(headerTxt, mx + mw / 2, my + 21);
 
     if (isNew) {
       drawPixelBox(mx + mw - 68, my + 52, 56, 20, '#dc2626', '#0f172a');
@@ -1688,14 +2037,41 @@ export function createGameEngine(platform) {
 
     ctx.font = `10px ${FONT_FAMILY}`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText('Berat', mx + mw * 0.22, statY + 34);
+    ctx.fillText(caught.kg >= 12 ? 'Berat (Besar!)' : 'Berat', mx + mw * 0.22, statY + 34);
     ctx.fillText('Leaderboard', mx + mw * 0.5, statY + 34);
     ctx.fillText('Harga Pasar', mx + mw * 0.78, statY + 34);
 
-    const btnY = my + mh - 56;
+    // Quick Favorite + Hold/Show-Off Row
+    const quickRowY = my + mh - 94;
     const halfW = Math.floor((mw - 38) / 2);
+    if (bucketItem) {
+      drawPixelButton('catch_fav', mx + 14, quickRowY, halfW, 32, isFav ? '★ FAVORIT (AMAN)' : '☆ FAVORITKAN', {
+        fill: isFav ? '#ca8a04' : '#334155',
+        highlight: isFav ? '#facc15' : '#475569',
+        fontSize: 10,
+        onClick: () => {
+          const nextFav = store.toggleFavorite(bucketItem.uid);
+          platform.sfx.playClick();
+          addFloatText(width / 2, height * 0.28, nextFav ? '★ DIKUNCI DI FAVORIT' : '☆ FAVORIT DILEPAS', '#fde047');
+        },
+      });
 
-    drawPixelButton('catch_keep', mx + 14, btnY, halfW, 42, 'SIMPAN TAS', {
+      drawPixelButton('catch_hold', mx + 24 + halfW, quickRowY, halfW, 32, 'PEGANG & PAMER!', {
+        fill: '#0284c7',
+        highlight: '#38bdf8',
+        fontSize: 10,
+        onClick: () => {
+          store.toggleHoldFish(bucketItem.uid);
+          net.notifyHeldFishChanged();
+          platform.sfx.playCoin();
+          activeModal = null;
+          addFloatText(width / 2, height * 0.34, `PAMERKAN ${caught.species.name.toUpperCase()}!`, '#7dd3fc');
+        },
+      });
+    }
+
+    const btnY = my + mh - 52;
+    drawPixelButton('catch_keep', mx + 14, btnY, halfW, 38, 'SIMPAN TAS', {
       fill: '#16a34a',
       highlight: '#4ade80',
       fontSize: 12,
@@ -1705,7 +2081,7 @@ export function createGameEngine(platform) {
       },
     });
 
-    drawPixelButton('catch_go_market', mx + 24 + halfW, btnY, halfW, 42, 'KE PASAR ◀', {
+    drawPixelButton('catch_go_market', mx + 24 + halfW, btnY, halfW, 38, 'KE PASAR ◀', {
       fill: '#d97706',
       highlight: '#fbbf24',
       fontSize: 12,
@@ -1723,32 +2099,42 @@ export function createGameEngine(platform) {
       ? `PASAR IKAN — BU SARI (${store.state.bucket.length})`
       : `TAS IKAN (${store.state.bucket.length})`;
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, title, '#f59e0b');
-    const totalVal = store.getBucketValue();
+    const summary = store.getSellableSummary();
+    const totalVal = summary.totalCoins;
 
-    drawPixelBox(mx + 12, contentY, mw - 24, 52, '#1e293b', atMarket ? '#fbbf24' : '#334155');
+    drawPixelBox(mx + 12, contentY, mw - 24, 54, '#1e293b', atMarket ? '#fbbf24' : '#334155');
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = `bold 11px ${FONT_FAMILY}`;
-    ctx.fillText('Total Nilai Ikan:', mx + 22, contentY + 17);
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.fillText(summary.favCount > 0 ? `Bisa Dijual (★ ${summary.favCount} aman):` : 'Total Nilai Bisa Dijual:', mx + 22, contentY + 17);
     ctx.fillStyle = '#fde047';
     ctx.font = `bold 14px ${FONT_FAMILY}`;
-    ctx.fillText(`${formatNum(totalVal)} Koin`, mx + 22, contentY + 36);
+    ctx.fillText(`${formatNum(totalVal)} Koin`, mx + 22, contentY + 37);
 
     if (atMarket) {
-      drawPixelButton('sell_all', mx + mw - 134, contentY + 9, 114, 34, 'JUAL SEMUA', {
+      drawPixelButton('sell_all', mx + mw - 134, contentY + 10, 114, 34, 'JUAL SEMUA', {
         fill: totalVal > 0 ? '#16a34a' : '#475569',
         highlight: totalVal > 0 ? '#4ade80' : '#64748b',
-        fontSize: 12,
+        fontSize: 11,
         onClick: () => {
-          if (totalVal <= 0) return;
+          if (totalVal <= 0) {
+            if (summary.favCount > 0) {
+              platform.sfx.playFail();
+              addFloatText(width / 2, height * 0.32, 'Semua ikan terkunci ★ Favorit!', '#fde047');
+            }
+            return;
+          }
+          const hadHeld = Boolean(store.state.heldFishUid);
           const res = store.sellAllFish();
+          if (hadHeld && !store.state.heldFishUid) net.notifyHeldFishChanged();
           platform.sfx.playCoin();
-          addFloatText(width / 2, height * 0.35, `TERJUAL ${res.count} IKAN (+${formatNum(res.totalCoins)} KOIN)`, '#fde047');
+          const keptNote = res.skippedFavorites > 0 ? ` (${res.skippedFavorites} ★ aman)` : '';
+          addFloatText(width / 2, height * 0.35, `TERJUAL ${res.count} (+${formatNum(res.totalCoins)} K)${keptNote}`, '#fde047');
         },
       });
     } else {
-      drawPixelButton('walk_to_market', mx + mw - 150, contentY + 9, 130, 34, 'KE PASAR IKAN ◀', {
+      drawPixelButton('walk_to_market', mx + mw - 150, contentY + 10, 130, 34, 'KE PASAR IKAN ◀', {
         fill: '#d97706',
         highlight: '#fbbf24',
         fontSize: 11,
@@ -1764,16 +2150,14 @@ export function createGameEngine(platform) {
     ctx.font = `10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillText(
-      atMarket
-        ? 'Kamu di Pasar Ikan! Jual ikanmu di sini (Koleksi tetap tersimpan).'
-        : 'Jalan ke Pasar Ikan di pulau untuk menjual hasil tangkapanmu!',
+      '★ Favorit = tidak ikut terjual  |  PEGANG = pamerkan ke player lain!',
       mx + mw / 2,
-      contentY + 64
+      contentY + 66
     );
 
-    const listY = contentY + 76;
-    const listH = contentH - 80;
-    const rowH = 60;
+    const listY = contentY + 78;
+    const listH = contentH - 82;
+    const rowH = 74;
     const items = store.state.bucket;
     modalMaxScroll = Math.max(0, items.length * (rowH + 8) - listH);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
@@ -1810,37 +2194,79 @@ export function createGameEngine(platform) {
       if (ry + rowH < listY || ry > listY + listH) return;
 
       const sp = store.getSpeciesById(item.speciesId);
-      const rarity = RARITIES[sp.rarity];
-      drawPixelBox(mx + 12, ry, mw - 24, rowH, '#1e293b', rarity.border);
+      const rarity = RARITIES[sp.rarity] || RARITIES.common;
+      const isFav = Boolean(item.favorite);
+      const isHeld = store.state.heldFishUid === item.uid;
+      drawPixelBox(mx + 12, ry, mw - 24, rowH, isHeld ? '#172554' : '#1e293b', isFav ? '#facc15' : rarity.border);
 
-      sprites.drawFish(ctx, sp, mx + 42, ry + rowH / 2, 52, 38);
+      sprites.drawFish(ctx, sp, mx + 40, ry + 36, 48, 36);
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold 12px ${FONT_FAMILY}`;
-      ctx.fillText(sp.name, mx + 74, ry + 20);
+      const nameTxt = `${isFav ? '★ ' : ''}${sp.name}`;
+      ctx.fillText(nameTxt.length > 20 ? nameTxt.slice(0, 19) + '…' : nameTxt, mx + 70, ry + 16);
 
       ctx.fillStyle = rarity.color;
       ctx.font = `bold 10px ${FONT_FAMILY}`;
-      ctx.fillText(`${rarity.label} • ${item.kg} kg`, mx + 74, ry + 40);
+      const bigHint = item.kg >= 12 ? ' • BESAR!' : '';
+      ctx.fillText(`${rarity.label} • ${item.kg} kg${bigHint}`, mx + 70, ry + 33);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(`${item.coins} K`, mx + mw - 20, ry + 16);
 
       if (ry >= listY - 10 && ry + rowH <= listY + listH + 10) {
+        const btnRowY = ry + 45;
+        const btnH = 23;
+        const favW = 62;
+        const holdW = 78;
+
+        drawPixelButton(`fav_${item.uid}`, mx + 70, btnRowY, favW, btnH, isFav ? '★ FAV' : '☆ FAV', {
+          fill: isFav ? '#ca8a04' : '#334155',
+          highlight: isFav ? '#facc15' : '#475569',
+          fontSize: 9,
+          onClick: () => {
+            store.toggleFavorite(item.uid);
+            platform.sfx.playClick();
+          },
+        });
+
+        drawPixelButton(`hold_${item.uid}`, mx + 70 + favW + 6, btnRowY, holdW, btnH, isHeld ? 'TARUH' : 'PEGANG', {
+          fill: isHeld ? '#16a34a' : '#0284c7',
+          highlight: isHeld ? '#4ade80' : '#38bdf8',
+          fontSize: 9,
+          onClick: () => {
+            const held = store.toggleHoldFish(item.uid);
+            net.notifyHeldFishChanged();
+            platform.sfx.playClick();
+            if (held) {
+              activeModal = null;
+              addFloatText(width / 2, height * 0.34, `PAMERKAN ${sp.name.toUpperCase()}!`, '#7dd3fc');
+            }
+          },
+        });
+
         if (atMarket) {
-          drawPixelButton(`sell_${item.uid}`, mx + mw - 94, ry + 13, 74, 34, `+${item.coins}`, {
-            fill: '#d97706',
-            highlight: '#fbbf24',
-            fontSize: 11,
+          const sellX = mx + 70 + favW + 6 + holdW + 6;
+          const sellW = Math.max(66, (mx + mw - 18) - sellX);
+          drawPixelButton(`sell_${item.uid}`, sellX, btnRowY, sellW, btnH, isFav ? 'TERKUNCI' : `JUAL +${item.coins}`, {
+            fill: isFav ? '#475569' : '#d97706',
+            highlight: isFav ? '#64748b' : '#fbbf24',
+            fontSize: 9,
             onClick: () => {
-              const c = store.sellFish(item.uid);
-              if (c > 0) platform.sfx.playCoin();
+              const res = store.sellFish(item.uid);
+              if (res === -1) {
+                platform.sfx.playFail();
+                addFloatText(width / 2, height * 0.32, 'Lepas ★ Favorit dulu untuk jual!', '#fde047');
+              } else if (res > 0) {
+                net.notifyHeldFishChanged();
+                platform.sfx.playCoin();
+              }
             },
           });
-        } else {
-          ctx.textAlign = 'right';
-          ctx.fillStyle = '#fde047';
-          ctx.font = `bold 12px ${FONT_FAMILY}`;
-          ctx.fillText(`${item.coins} K`, mx + mw - 24, ry + 30);
         }
       }
     });
@@ -2033,11 +2459,13 @@ export function createGameEngine(platform) {
       // REAL PNG Fish (or crisp dark PNG silhouette if locked!)
       sprites.drawFish(ctx, sp, cx + cardW / 2, cy + 45, 62, 46, !unlocked);
 
-      ctx.fillStyle = unlocked ? '#f8fafc' : '#475569';
+      ctx.fillStyle = unlocked ? '#f8fafc' : (sp.rarity === 'secret' ? '#2dd4bf' : '#475569');
       ctx.font = `bold 9px ${FONT_FAMILY}`;
       const shortName = unlocked
         ? (sp.name.length > 13 ? sp.name.slice(0, 12) + '…' : sp.name)
-        : `??? (Tier ${sp.minTier})`;
+        : sp.rarity === 'secret'
+          ? '??? (SECRET)'
+          : `??? (Tier ${sp.minTier})`;
       ctx.fillText(shortName, cx + cardW / 2, cy + 79);
 
       ctx.fillStyle = unlocked ? '#94a3b8' : '#334155';
@@ -2385,6 +2813,7 @@ export function createGameEngine(platform) {
     drawTopHUD(width);
     drawActionAndWalkControls(width, height);
     drawBottomNav(width, height);
+    drawRoomChatPanel(width, height);
 
     if (activeModal === 'charSelect') {
       drawCharSelectModal(width, height);
@@ -2467,6 +2896,11 @@ export function createGameEngine(platform) {
         b.onClick?.();
         return;
       }
+    }
+
+    // Consume taps inside the open Room Chat panel so player doesn't walk behind it
+    if (chatPanelOpen && chatPanelRect && hitRect(x, y, chatPanelRect)) {
+      return;
     }
 
     if (!activeModal && fishing.phase === 'idle') {

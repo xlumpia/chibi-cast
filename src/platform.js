@@ -401,6 +401,14 @@ export function createPlatform() {
     return clean;
   }
 
+  function promptChat() {
+    if (isTikTok || typeof globalThis.prompt !== 'function') return null;
+    const raw = globalThis.prompt('Tulis pesan ke Room Chat (maks 60 huruf):', '');
+    if (raw === null) return null;
+    const clean = raw.trim().replace(/\s+/g, ' ').slice(0, 60);
+    return clean || null;
+  }
+
   // Unified HTTP JSON Request (TTMinis.game.request on TikTok; fetch in browser)
   function httpRequest({ url, method = 'GET', data = null, timeout = 8000 }) {
     if (isTikTok && typeof tt.request === 'function') {
@@ -493,6 +501,7 @@ export function createPlatform() {
     isKeyDown(code) { return keysDown.has(code); },
     login,
     promptNickname,
+    promptChat,
     httpRequest,
     connectSocket,
     requestFrame(cb) {

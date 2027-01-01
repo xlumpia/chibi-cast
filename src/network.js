@@ -1,9 +1,9 @@
 /**
- * Client Multiplayer Hangout & Live Global Leaderboard Manager
+ * Client Multiplayer Hangout, Room Chat, Held Fish Sync & Live Global Leaderboard Manager
  * Dual-transport:
- *  - WebSocket (`TTMinis.game.connectSocket` / Browser WebSocket) when `CONFIG.SERVER_WS_URL` is set (local dev / WS servers)
- *  - Lightweight HTTPS Room Sync (`POST /api/sync`) when `CONFIG.SERVER_WS_URL` is empty (Vercel Serverless + Supabase!)
- * Gracefully degrades to offline mode if server is unreachable.
+ *  - WebSocket (`TTMinis.game.connectSocket` / Browser WebSocket) when `CONFIG.SERVER_WS_URL` is set
+ *  - Quota-friendly Adaptive HTTPS Room Sync (`POST /api/sync` + `POST /api/chat`) on Vercel + Supabase
+ * Auto-pauses background polling when the app/tab is hidden to save server quota and battery.
  */
 
 import { CONFIG } from './config.js';
@@ -15,8 +15,12 @@ function lerp(a, b, t) {
 
 export function createNetworkManager(platform, store, callbacks = {}) {
   const remotePlayers = new Map(); // playerId -> interpolated peer state
+  const chatMessages = []; // { id, playerId, name, text, at, isMe }
+  const seenChatIds = new Set();
+
   let socket = null;
   let connected = false;
+  let isAppHidden = false;
   let reconnectTimer = null;
   let httpPollTimer = null;
   let httpPollInFlight = false;
@@ -29,15 +33,74 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   let liveGlobalRows = null;
   let isFetchingLeaderboard = false;
   let lastLocalCatch = null; // { speciesId, speciesName, rarity, kg, at }
+  let lastLocalChat = null;  // { text, at }
+  let localChatBubble = { text: '', timer: 0 };
+  let unreadChatCount = 0;
+  let chatOpen = false;
+  let initialChatLoaded = false;
 
   function findSpecies(id) {
     return FISH_SPECIES.find((f) => f.id === id) || FISH_SPECIES[0];
   }
 
+  function pushChatMessage(msg, countAsUnread = true) {
+    if (!msg || !msg.text) return;
+    const id = String(msg.id || `${msg.playerId || 'x'}_${msg.at || Date.now()}_${msg.text}`);
+    if (seenChatIds.has(id)) return;
+    seenChatIds.add(id);
+
+    const isMe = Boolean(msg.isMe || (localPlayerId && msg.playerId === localPlayerId));
+    // Avoid duplicating optimistic local message when server echoes it back
+    if (isMe && chatMessages.length > 0) {
+      const recentDup = chatMessages.find(
+        (m) => m.isMe && m.text === msg.text && Math.abs((m.at || 0) - (msg.at || Date.now())) < 15000
+      );
+      if (recentDup) {
+        recentDup.id = id;
+        return;
+      }
+    }
+
+    chatMessages.push({
+      id,
+      playerId: msg.playerId || 'sys',
+      name: msg.name || 'Pemancing',
+      text: String(msg.text).slice(0, 60),
+      at: Number(msg.at) || Date.now(),
+      isMe,
+    });
+    if (chatMessages.length > 30) {
+      chatMessages.splice(0, chatMessages.length - 30);
+    }
+
+    if (countAsUnread && !isMe && !chatOpen) {
+      unreadChatCount = Math.min(99, unreadChatCount + 1);
+    }
+
+    // Trigger speech bubble on matching remote peer if message is fresh (< 12s old)
+    if (!isMe && msg.playerId && (Date.now() - (Number(msg.at) || Date.now())) < 12000) {
+      const peer = remotePlayers.get(msg.playerId);
+      if (peer && (Number(msg.at) || 0) > (peer.lastSeenChatAt || 0)) {
+        peer.lastSeenChatAt = Number(msg.at) || Date.now();
+        peer.chatText = String(msg.text).slice(0, 60);
+        peer.chatTimer = 6.5;
+      }
+    }
+  }
+
   function upsertRemotePeer(peerData) {
     if (!peerData || !peerData.playerId || peerData.playerId === localPlayerId) return;
     const prev = remotePlayers.get(peerData.playerId);
+    const heldFish = peerData.heldFish && peerData.heldFish.speciesId
+      ? {
+          speciesId: peerData.heldFish.speciesId,
+          kg: Number(peerData.heldFish.kg) || 1,
+          species: findSpecies(peerData.heldFish.speciesId),
+        }
+      : null;
+
     if (!prev) {
+      const freshChat = peerData.lastChat && peerData.lastChat.text && (Date.now() - (peerData.lastChat.at || 0)) < 9000;
       remotePlayers.set(peerData.playerId, {
         playerId: peerData.playerId,
         name: peerData.name || 'Pemancing',
@@ -50,10 +113,14 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         fishingPhase: peerData.fishingPhase || 'idle',
         bobberX: peerData.bobberX || 0,
         bobberY: peerData.bobberY || 0,
+        heldFish,
         walkAnim: 0,
         happyTimer: 0,
         bubbleDuration: 0,
         bubbleSpecies: null,
+        chatText: freshChat ? peerData.lastChat.text : '',
+        chatTimer: freshChat ? 5.5 : 0,
+        lastSeenChatAt: peerData.lastChat?.at || 0,
         lastSeenCatchAt: peerData.lastCatch?.at || 0,
         phaseOffset: Math.random() * 6,
       });
@@ -67,6 +134,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       if (peerData.fishingPhase) prev.fishingPhase = peerData.fishingPhase;
       if (Number.isFinite(peerData.bobberX)) prev.bobberX = peerData.bobberX;
       if (Number.isFinite(peerData.bobberY)) prev.bobberY = peerData.bobberY;
+      if ('heldFish' in peerData) {
+        prev.heldFish = heldFish;
+      }
 
       // Detect newly caught fish via HTTPS Sync timestamp
       if (peerData.lastCatch && peerData.lastCatch.at > (prev.lastSeenCatchAt || 0)) {
@@ -74,8 +144,17 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         prev.happyTimer = 2.4;
         prev.bubbleSpecies = findSpecies(peerData.lastCatch.speciesId);
         prev.bubbleDuration = 3.8;
-        if (peerData.lastCatch.rarity && peerData.lastCatch.rarity !== 'common' && peerData.lastCatch.rarity !== 'uncommon') {
+        if (peerData.lastCatch.rarity && peerData.lastCatch.rarity !== 'trash' && peerData.lastCatch.rarity !== 'common' && peerData.lastCatch.rarity !== 'uncommon') {
           callbacks.onToast?.(`★ ${prev.name} dapat ${peerData.lastCatch.speciesName} (${peerData.lastCatch.kg}kg)!`, '#fde047');
+        }
+      }
+
+      // Detect new chat speech bubble on remote peer
+      if (peerData.lastChat && peerData.lastChat.text && peerData.lastChat.at > (prev.lastSeenChatAt || 0)) {
+        prev.lastSeenChatAt = peerData.lastChat.at;
+        if (Date.now() - peerData.lastChat.at < 14000) {
+          prev.chatText = String(peerData.lastChat.text).slice(0, 60);
+          prev.chatTimer = 6.5;
         }
       }
     }
@@ -97,6 +176,10 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       if (Array.isArray(msg.peers)) {
         for (const p of msg.peers) upsertRemotePeer(p);
       }
+      if (Array.isArray(msg.chats)) {
+        for (const c of msg.chats) pushChatMessage(c, false);
+        initialChatLoaded = true;
+      }
     } else if (msg.type === 'peer_join') {
       onlineCount = msg.onlineCount || (remotePlayers.size + 2);
       if (msg.peer) {
@@ -105,6 +188,10 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       }
     } else if (msg.type === 'peer_state') {
       if (msg.peer) upsertRemotePeer(msg.peer);
+    } else if (msg.type === 'room_chat') {
+      if (msg.message) {
+        pushChatMessage(msg.message, true);
+      }
     } else if (msg.type === 'peer_catch') {
       const peer = remotePlayers.get(msg.playerId);
       const sp = findSpecies(msg.speciesId);
@@ -113,13 +200,19 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         peer.bubbleSpecies = sp;
         peer.bubbleDuration = 3.8;
       }
-      if (msg.rarity && msg.rarity !== 'common' && msg.rarity !== 'uncommon') {
+      if (msg.rarity && msg.rarity !== 'trash' && msg.rarity !== 'common' && msg.rarity !== 'uncommon') {
         callbacks.onToast?.(`★ ${msg.name} dapat ${msg.speciesName} (${msg.kg}kg)!`, '#fde047');
       }
     } else if (msg.type === 'peer_leave') {
       remotePlayers.delete(msg.playerId);
       onlineCount = msg.onlineCount || (remotePlayers.size + 1);
     }
+  }
+
+  function getSerializedHeldFish() {
+    const held = store.getHeldFish ? store.getHeldFish() : null;
+    if (!held) return null;
+    return { speciesId: held.speciesId, kg: held.kg };
   }
 
   // --- Mode 1: WebSocket Transport (local dev / WS servers) ---
@@ -156,6 +249,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         rodId: rod.id,
         x: Math.round(initial.x || 895),
         facing: initial.facing || 1,
+        heldFish: getSerializedHeldFish(),
       }));
       syncScore();
       fetchLeaderboard();
@@ -175,9 +269,24 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     });
   }
 
-  // --- Mode 2: HTTPS Hangout Sync (Vercel Serverless + Supabase!) ---
+  // --- Mode 2: Quota-Friendly Adaptive HTTPS Hangout Sync (Vercel + Supabase) ---
+  function scheduleNextHttpSync() {
+    if (httpPollTimer) {
+      clearTimeout(httpPollTimer);
+      httpPollTimer = null;
+    }
+    if (isAppHidden || !CONFIG.SERVER_HTTP_URL || CONFIG.SERVER_WS_URL) return;
+    // Smart adaptive interval: faster when peers are present or chat is open, slower when solo to save quota!
+    const delayMs = (onlineCount > 1 || chatOpen) ? 2000 : 4200;
+    httpPollTimer = setTimeout(async () => {
+      httpPollTimer = null;
+      await runHttpSyncOnce();
+      scheduleNextHttpSync();
+    }, delayMs);
+  }
+
   async function runHttpSyncOnce() {
-    if (httpPollInFlight || !CONFIG.SERVER_HTTP_URL || !localPlayerId) return;
+    if (httpPollInFlight || isAppHidden || !CONFIG.SERVER_HTTP_URL || !localPlayerId) return;
     if (!store.state.characterChosen) return;
     httpPollInFlight = true;
     try {
@@ -197,7 +306,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
           fishingPhase: local.fishingPhase || 'idle',
           bobberX: Math.round(local.bobberX || 0),
           bobberY: Math.round(local.bobberY || 0),
+          heldFish: getSerializedHeldFish(),
           lastCatch: lastLocalCatch,
+          lastChat: lastLocalChat,
         },
       });
 
@@ -219,6 +330,13 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         for (const pid of Array.from(remotePlayers.keys())) {
           if (!activeIds.has(pid)) remotePlayers.delete(pid);
         }
+        // Merge recent room chat messages
+        if (Array.isArray(res.chats)) {
+          for (const c of res.chats) {
+            pushChatMessage(c, initialChatLoaded);
+          }
+          initialChatLoaded = true;
+        }
       }
     } catch {
       connected = false;
@@ -228,12 +346,26 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   }
 
   function startHttpSyncLoop() {
-    if (httpPollTimer || !CONFIG.SERVER_HTTP_URL) return;
-    runHttpSyncOnce();
+    if (!CONFIG.SERVER_HTTP_URL) return;
+    runHttpSyncOnce().finally(() => scheduleNextHttpSync());
     syncScore();
     fetchLeaderboard();
-    httpPollTimer = setInterval(runHttpSyncOnce, 1300);
   }
+
+  // Auto-pause background polling when user leaves tab/minimizes app (saves Vercel quota & phone battery!)
+  platform.onHide?.(() => {
+    isAppHidden = true;
+    if (httpPollTimer) {
+      clearTimeout(httpPollTimer);
+      httpPollTimer = null;
+    }
+  });
+  platform.onShow?.(() => {
+    isAppHidden = false;
+    if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL && localPlayerId) {
+      runHttpSyncOnce().finally(() => scheduleNextHttpSync());
+    }
+  });
 
   async function init() {
     if (!CONFIG.ENABLE_MULTIPLAYER) return;
@@ -271,6 +403,10 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   }
 
   function update(dt) {
+    if (localChatBubble.timer > 0) {
+      localChatBubble.timer = Math.max(0, localChatBubble.timer - dt);
+    }
+
     for (const peer of remotePlayers.values()) {
       const dx = peer.x - peer.displayX;
       peer.displayX = Math.abs(dx) < 0.8 ? peer.x : lerp(peer.displayX, peer.x, Math.min(1, dt * 7.5));
@@ -282,6 +418,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       }
       if (peer.happyTimer > 0) peer.happyTimer = Math.max(0, peer.happyTimer - dt);
       if (peer.bubbleDuration > 0) peer.bubbleDuration = Math.max(0, peer.bubbleDuration - dt);
+      if (peer.chatTimer > 0) peer.chatTimer = Math.max(0, peer.chatTimer - dt);
     }
   }
 
@@ -290,6 +427,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     const now = Date.now();
     if (now - lastSendTs < 80) return;
 
+    const heldFish = getSerializedHeldFish();
     const payload = {
       type: 'state',
       x: Math.round(localState.x),
@@ -300,13 +438,68 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       fishingPhase: localState.fishingPhase,
       bobberX: Math.round(localState.bobberX || 0),
       bobberY: Math.round(localState.bobberY || 0),
+      heldFish,
     };
-    const key = `${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}`;
+    const heldKey = heldFish ? `${heldFish.speciesId}:${heldFish.kg}` : 'none';
+    const key = `${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
     if (key === lastSentKey && now - lastSendTs < 3000) return;
 
     lastSentKey = key;
     lastSendTs = now;
     socket.send(JSON.stringify(payload));
+  }
+
+  function notifyHeldFishChanged() {
+    lastSentKey = '';
+    if (connected && socket) {
+      const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1, isWalking: false, fishingPhase: 'idle' };
+      sendLocalState(local);
+    } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
+      runHttpSyncOnce();
+    }
+  }
+
+  function sendChat(rawText) {
+    const clean = String(rawText || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!clean) return false;
+    const nowMs = Date.now();
+    lastLocalChat = { text: clean, at: nowMs };
+    localChatBubble = { text: clean, timer: 6.5 };
+
+    pushChatMessage({
+      id: `local_${nowMs}_${Math.random().toString(36).slice(2, 5)}`,
+      playerId: localPlayerId || 'me',
+      name: localPlayerName || store.state.playerName || 'Kamu',
+      text: clean,
+      at: nowMs,
+      isMe: true,
+    }, false);
+
+    if (connected && socket) {
+      socket.send(JSON.stringify({ type: 'chat', text: clean }));
+    } else if (CONFIG.SERVER_HTTP_URL && localPlayerId) {
+      platform.httpRequest({
+        url: `${CONFIG.SERVER_HTTP_URL}/api/chat`,
+        method: 'POST',
+        data: {
+          room: currentRoom,
+          playerId: localPlayerId,
+          name: localPlayerName,
+          text: clean,
+        },
+      }).catch(() => {});
+    }
+    return true;
+  }
+
+  function setChatOpen(isOpen) {
+    chatOpen = Boolean(isOpen);
+    if (chatOpen) {
+      unreadChatCount = 0;
+      if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
+        runHttpSyncOnce().finally(() => scheduleNextHttpSync());
+      }
+    }
   }
 
   function sendCatch(caught) {
@@ -397,6 +590,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         rodId: rod.id,
         x: Math.round(local.x || 895),
         facing: local.facing || 1,
+        heldFish: getSerializedHeldFish(),
       }));
     } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
       runHttpSyncOnce();
@@ -407,11 +601,17 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     init,
     update,
     sendLocalState,
+    notifyHeldFishChanged,
+    sendChat,
+    setChatOpen,
     sendCatch,
     syncScore,
     fetchLeaderboard,
     setPlayerName,
     getRemotePlayers() { return Array.from(remotePlayers.values()); },
+    getChatMessages() { return chatMessages; },
+    getUnreadChatCount() { return unreadChatCount; },
+    getLocalChatBubble() { return localChatBubble; },
     getStatus() {
       return {
         connected,

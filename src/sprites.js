@@ -76,12 +76,25 @@ const ICON_GRIDS = {
     'cccccccc',
     '........',
   ],
+  chat: [
+    '.cccccc.',
+    'cwwwwwwc',
+    'cwccccwc',
+    'cwwwwwwc',
+    'cwwccwwc',
+    '.cccccc.',
+    '..cc....',
+    '.c......',
+  ],
 };
 
-// Map species id -> index (0..11) in assets/fish_sheet.png (4 cols x 3 rows)
-const FISH_INDEX_MAP = {};
+// Map species id -> { sheet: 'fish' | 'fishExtra', index: 0..11 }
+const FISH_ATLAS_MAP = {};
 FISH_SPECIES.forEach((sp, idx) => {
-  FISH_INDEX_MAP[sp.id] = idx;
+  FISH_ATLAS_MAP[sp.id] = {
+    sheet: sp.sheet || 'fish',
+    index: Number.isInteger(sp.sheetIndex) ? sp.sheetIndex : idx,
+  };
 });
 
 // Map rod id -> index (0..4) in assets/rods_sheet.png (5 cols x 1 row)
@@ -135,6 +148,7 @@ export function createSpriteBank(platform) {
     npcs:       { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
     buildings:  { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
     fish:       { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
+    fishExtra:  { img: null, ready: false, cols: 4, rows: 3, cellW: 96, cellH: 72 },
     rods:       { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
     dockProps:  { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
     island:     { img: null, ready: false },
@@ -159,6 +173,7 @@ export function createSpriteBank(platform) {
   loadSheet('npcs',       './assets/npcs_sheet.png');
   loadSheet('buildings',  './assets/buildings_sheet.png');
   loadSheet('fish',       './assets/fish_sheet.png');
+  loadSheet('fishExtra',  './assets/fish_extra_sheet.png');
   loadSheet('rods',       './assets/rods_sheet.png');
   loadSheet('dockProps',  './assets/dock_props.png');
   loadSheet('island',     './assets/island_terrain.png');
@@ -341,23 +356,24 @@ export function createSpriteBank(platform) {
 
   function getFishSilhouetteCanvas(speciesId) {
     if (fishSilCache.has(speciesId)) return fishSilCache.get(speciesId);
-    if (!images.fish.ready || !images.fish.img) return null;
-    const idx = FISH_INDEX_MAP[speciesId] ?? 0;
-    const col = idx % images.fish.cols;
-    const row = Math.floor(idx / images.fish.cols);
-    const c = platform.createOffscreenCanvas(images.fish.cellW, images.fish.cellH);
+    const meta = FISH_ATLAS_MAP[speciesId] || { sheet: 'fish', index: 0 };
+    const sheet = images[meta.sheet] || images.fish;
+    if (!sheet.ready || !sheet.img) return null;
+    const col = meta.index % sheet.cols;
+    const row = Math.floor(meta.index / sheet.cols);
+    const c = platform.createOffscreenCanvas(sheet.cellW, sheet.cellH);
     const sctx = c.getContext('2d');
     sctx.imageSmoothingEnabled = false;
     sctx.drawImage(
-      images.fish.img,
-      col * images.fish.cellW,
-      row * images.fish.cellH,
-      images.fish.cellW,
-      images.fish.cellH,
+      sheet.img,
+      col * sheet.cellW,
+      row * sheet.cellH,
+      sheet.cellW,
+      sheet.cellH,
       0,
       0,
-      images.fish.cellW,
-      images.fish.cellH
+      sheet.cellW,
+      sheet.cellH
     );
     sctx.globalCompositeOperation = 'source-in';
     sctx.fillStyle = '#1e293b';
@@ -368,7 +384,8 @@ export function createSpriteBank(platform) {
   }
 
   function drawFish(ctx, species, centerX, centerY, drawW = 54, drawH = 40, silhouette = false, flipX = false) {
-    const idx = FISH_INDEX_MAP[species.id] ?? 0;
+    const meta = FISH_ATLAS_MAP[species.id] || { sheet: 'fish', index: 0 };
+    const sheet = images[meta.sheet] || images.fish;
     const dx = centerX - drawW / 2;
     const dy = centerY - drawH / 2;
 
@@ -383,9 +400,9 @@ export function createSpriteBank(platform) {
       }
     }
 
-    const col = idx % images.fish.cols;
-    const row = Math.floor(idx / images.fish.cols);
-    const ok = drawAtlasCell(ctx, images.fish, col, row, dx, dy, drawW, drawH, flipX);
+    const col = meta.index % sheet.cols;
+    const row = Math.floor(meta.index / sheet.cols);
+    const ok = drawAtlasCell(ctx, sheet, col, row, dx, dy, drawW, drawH, flipX);
     if (!ok) {
       ctx.fillStyle = silhouette ? '#1e293b' : species.palette.body;
       ctx.fillRect(Math.round(dx + 6), Math.round(dy + 8), Math.round(drawW - 12), Math.round(drawH - 16));

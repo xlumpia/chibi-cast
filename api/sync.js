@@ -1,6 +1,6 @@
 /**
  * Lightweight HTTPS Hangout Room Sync Endpoint for Vercel + Supabase
- * Upserts caller's current position/fishing/catch state and returns active peers in the same room.
+ * Upserts caller's current position/fishing/held-fish/chat state and returns active peers + recent room chat.
  */
 
 import { jsonResponse, optionsResponse, isSupabaseConfigured, sbRequest, readBodyJson } from './_supabase.js';
@@ -19,7 +19,7 @@ export async function POST(request) {
     const room = String(body.room || 'dermaga-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'dermaga-1';
 
     if (!isSupabaseConfigured()) {
-      return jsonResponse({ ok: true, room, onlineCount: 1, peers: [], supabaseConfigured: false });
+      return jsonResponse({ ok: true, room, onlineCount: 1, peers: [], chats: [], supabaseConfigured: false });
     }
 
     const playerId = String(body.playerId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
@@ -37,6 +37,12 @@ export async function POST(request) {
       fishing_phase: String(body.fishingPhase || 'idle').slice(0, 16),
       bobber_x: Number.isFinite(body.bobberX) ? Math.round(body.bobberX) : 0,
       bobber_y: Number.isFinite(body.bobberY) ? Math.round(body.bobberY) : 0,
+      held_species_id: body.heldFish && body.heldFish.speciesId
+        ? String(body.heldFish.speciesId).slice(0, 24)
+        : null,
+      held_kg: body.heldFish && Number.isFinite(Number(body.heldFish.kg))
+        ? Number(body.heldFish.kg)
+        : null,
       last_seen: nowIso,
     };
 
@@ -48,17 +54,27 @@ export async function POST(request) {
       peerRow.last_catch_at = Math.floor(Number(body.lastCatch.at) || 0);
     }
 
+    if (body.lastChat && body.lastChat.text && body.lastChat.at) {
+      peerRow.chat_text = String(body.lastChat.text).slice(0, 60);
+      peerRow.chat_at = Math.floor(Number(body.lastChat.at) || 0);
+    }
+
     await sbRequest('room_peers?on_conflict=player_id', {
       method: 'POST',
       body: peerRow,
       prefer: 'resolution=merge-duplicates,return=minimal',
     });
 
-    // Fetch active peers in the same room seen within the last 16 seconds
-    const cutoffIso = new Date(Date.now() - 16000).toISOString();
-    const activeRows = await sbRequest(
-      `room_peers?room=eq.${encodeURIComponent(room)}&last_seen=gte.${encodeURIComponent(cutoffIso)}&select=player_id,name,character_id,rod_id,x,facing,is_walking,fishing_phase,bobber_x,bobber_y,last_catch_species,last_catch_name,last_catch_rarity,last_catch_kg,last_catch_at&limit=15`
-    );
+    // Fetch active peers (last 20s) and latest 18 room chat messages in parallel
+    const cutoffIso = new Date(Date.now() - 20000).toISOString();
+    const [activeRows, chatRows] = await Promise.all([
+      sbRequest(
+        `room_peers?room=eq.${encodeURIComponent(room)}&last_seen=gte.${encodeURIComponent(cutoffIso)}&select=player_id,name,character_id,rod_id,x,facing,is_walking,fishing_phase,bobber_x,bobber_y,last_catch_species,last_catch_name,last_catch_rarity,last_catch_kg,last_catch_at,held_species_id,held_kg,chat_text,chat_at&limit=15`
+      ),
+      sbRequest(
+        `room_chat?room=eq.${encodeURIComponent(room)}&select=id,player_id,name,text,created_at&order=id.desc&limit=18`
+      ).catch(() => []),
+    ]);
 
     const list = Array.isArray(activeRows) ? activeRows : [];
     const peers = list
@@ -74,6 +90,12 @@ export async function POST(request) {
         fishingPhase: r.fishing_phase,
         bobberX: r.bobber_x,
         bobberY: r.bobber_y,
+        heldFish: r.held_species_id
+          ? { speciesId: r.held_species_id, kg: Number(r.held_kg) || 1 }
+          : null,
+        lastChat: r.chat_text && r.chat_at
+          ? { text: r.chat_text, at: Number(r.chat_at) }
+          : null,
         lastCatch: r.last_catch_at
           ? {
               speciesId: r.last_catch_species,
@@ -85,11 +107,23 @@ export async function POST(request) {
           : null,
       }));
 
+    const chats = (Array.isArray(chatRows) ? chatRows : [])
+      .slice()
+      .reverse()
+      .map((c) => ({
+        id: String(c.id),
+        playerId: c.player_id,
+        name: c.name,
+        text: c.text,
+        at: c.created_at ? new Date(c.created_at).getTime() : Date.now(),
+      }));
+
     return jsonResponse({
       ok: true,
       room,
       onlineCount: Math.max(1, list.length),
       peers,
+      chats,
     });
   } catch (err) {
     console.error('[api/sync] Error:', err);
