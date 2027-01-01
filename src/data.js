@@ -56,7 +56,7 @@ export const CHARACTER_SKINS = [
   { id: 'pirate',      name: 'Kapten Bajak Laut', sub: 'Topi Tricorn & Mantel',  price: 2200, accent: '#f97316', bg: '#7c2d12', starter: false },
   { id: 'dino_pink',   name: 'Dino Pink Putri',   sub: 'Hoodie Dino Pink Mint',  price: 3800, accent: '#ec4899', bg: '#831843', starter: false },
   { id: 'dino',        name: 'Kostum Dino Chibi', sub: 'Hoodie Dinosaurus Hijau',price: 3800, accent: '#4ade80', bg: '#14532d', starter: false },
-  { id: 'queen',       name: 'Putri Samudra',     sub: 'Topi Emas & Rompi Safir',price: 4800, accent: '#38bdf8', bg: '#1e3a8a', starter: false },
+  { id: 'queen',       name: 'Putri Samudra',     sub: 'Rambut Pirang & Topi Mutiara', price: 4800, accent: '#38bdf8', bg: '#1e3a8a', starter: false },
   { id: 'sultan',      name: 'Sultan Dermaga',    sub: 'Mahkota & Jubah Emas',   price: 5500, accent: '#fbbf24', bg: '#78350f', starter: false },
 ];
 
