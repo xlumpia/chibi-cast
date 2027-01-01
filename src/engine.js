@@ -108,6 +108,7 @@ export function createGameEngine(platform) {
     bobberY: 0,
     targetX: 0,
     targetY: 0,
+    splashGlow: 0,
     hooked: null,
     lastCatchResult: null,
     zonePos: 0.5,
@@ -120,16 +121,45 @@ export function createGameEngine(platform) {
     progress: 0.36,
   };
 
+  // Normalized reference pier height so bobber water depth matches across all screen heights
+  const REF_PIER_Y = 432;
+
+  function getSyncedBobberCoords() {
+    if (fishing.phase === 'idle') return { bobberX: 0, bobberY: 0 };
+    const { height } = platform.getSize();
+    const { pierY } = getLayoutMetrics(height);
+    const bx = Math.round(fishing.targetX || fishing.bobberX || (player.x + player.facing * 24));
+    const waterDy = clamp((fishing.targetY || (pierY + 112)) - pierY, 78, 168);
+    return {
+      bobberX: bx,
+      bobberY: Math.round(REF_PIER_Y + waterDy),
+    };
+  }
+
+  function resolveRemoteBobberWaterY(rawBobberY, pierY, height, phaseOffset = 0) {
+    const minWaterY = pierY + 78;
+    const maxWaterY = Math.max(minWaterY + 34, height - 185);
+    if (!Number.isFinite(rawBobberY) || rawBobberY <= 0) {
+      return Math.round(minWaterY + 26 + ((phaseOffset * 17) % 36));
+    }
+    // Map REF_PIER_Y-normalized coordinate into this device's water band (never in the sky!)
+    const mapped = pierY + (rawBobberY - REF_PIER_Y);
+    return Math.round(clamp(mapped, minWaterY, maxWaterY));
+  }
+
   // Real-time Multiplayer & Live Leaderboard Manager (auto-falls back offline if no server running)
   const net = createNetworkManager(platform, store, {
-    getLocalState: () => ({
-      x: player.x,
-      facing: player.facing,
-      isWalking: player.isWalking,
-      fishingPhase: fishing.phase,
-      bobberX: fishing.bobberX,
-      bobberY: fishing.bobberY,
-    }),
+    getLocalState: () => {
+      const syncedBob = getSyncedBobberCoords();
+      return {
+        x: player.x,
+        facing: player.facing,
+        isWalking: player.isWalking,
+        fishingPhase: fishing.phase,
+        bobberX: syncedBob.bobberX,
+        bobberY: syncedBob.bobberY,
+      };
+    },
     onToast: (text, color) => {
       const { width } = platform.getSize();
       addFloatText(width * 0.5, 118, text, color || '#fef08a');
@@ -240,6 +270,25 @@ export function createGameEngine(platform) {
     if (bobberId === 'star') return ['#38bdf8', '#fde047', '#ffffff', '#7dd3fc'];
     if (bobberId === 'rainbow') return ['#f43f5e', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#c084fc'];
     return ['#e0f2fe', '#bae6fd', '#ffffff'];
+  }
+
+  function getBobberGlowColors(bobberId, alphaScale = 1) {
+    const a1 = clamp(0.46 * alphaScale, 0.06, 0.72).toFixed(2);
+    const a2 = clamp(0.16 * alphaScale, 0.03, 0.34).toFixed(2);
+    if (bobberId === 'duck') return [`rgba(250, 204, 21, ${a1})`, `rgba(251, 146, 60, ${a2})`];
+    if (bobberId === 'sakura') return [`rgba(244, 114, 182, ${a1})`, `rgba(251, 207, 232, ${a2})`];
+    if (bobberId === 'star') return [`rgba(56, 189, 248, ${a1})`, `rgba(253, 224, 71, ${a2})`];
+    if (bobberId === 'rainbow') {
+      const cycle = [
+        ['244, 63, 94', '250, 204, 21'],
+        ['251, 146, 60', '74, 222, 128'],
+        ['56, 189, 248', '192, 132, 252'],
+        ['192, 132, 252', '244, 114, 182'],
+      ];
+      const pair = cycle[Math.floor(time * 4) % cycle.length];
+      return [`rgba(${pair[0]}, ${a1})`, `rgba(${pair[1]}, ${a2})`];
+    }
+    return [`rgba(186, 230, 253, ${a1})`, `rgba(56, 189, 248, ${a2})`];
   }
 
   function spawnBobberCastTrail(worldX, y, bobberId) {
@@ -369,7 +418,9 @@ export function createGameEngine(platform) {
     fishing.waitDuration = (1.2 + Math.random() * 1.7) / rod.biteSpeed;
     fishing.timer = 0;
     fishing.hooked = null;
+    fishing.splashGlow = 0;
 
+    net.notifyFishingPhaseChanged();
     platform.sfx.playCast();
     platform.vibrate('light');
   }
@@ -377,6 +428,8 @@ export function createGameEngine(platform) {
   function cancelFishing() {
     fishing.phase = 'idle';
     fishing.hooked = null;
+    fishing.splashGlow = 0;
+    net.notifyFishingPhaseChanged();
     platform.sfx.playClick();
   }
 
@@ -397,7 +450,9 @@ export function createGameEngine(platform) {
     fishing.fishTarget = 0.34 + Math.random() * 0.32;
     fishing.fishRetargetTimer = 1.25;
     fishing.progress = clamp(0.38 - (rarity.order - 1) * 0.035, 0.20, 0.38);
+    fishing.splashGlow = 1.0;
 
+    net.notifyFishingPhaseChanged();
     spawnSplash(fishing.bobberX, fishing.bobberY, 14, rarity.color);
     spawnRipple(fishing.bobberX, fishing.bobberY, 38);
     platform.sfx.playClick();
@@ -411,6 +466,7 @@ export function createGameEngine(platform) {
     fishing.lastCatchResult = { caught, ...result };
     fishing.phase = 'idle';
     fishing.hooked = null;
+    fishing.splashGlow = 0;
     player.happyTimer = 2.6;
     activeModal = 'catch';
     modalScroll = 0;
@@ -430,6 +486,8 @@ export function createGameEngine(platform) {
     spawnSplash(fishing.bobberX || player.x, fishing.bobberY || height * 0.68, 8, '#94a3b8');
     fishing.phase = 'idle';
     fishing.hooked = null;
+    fishing.splashGlow = 0;
+    net.notifyFishingPhaseChanged();
     platform.sfx.playFail();
     platform.vibrate('light');
   }
@@ -533,16 +591,146 @@ export function createGameEngine(platform) {
 
     // 4. Hangout Peers catching fish & Live Multiplayer Sync
     net.update(dt);
+    const syncedBob = getSyncedBobberCoords();
     net.sendLocalState({
       x: player.x,
       facing: player.facing,
       isWalking: player.isWalking,
       fishingPhase: fishing.phase,
-      bobberX: fishing.bobberX,
-      bobberY: fishing.bobberY,
+      bobberX: syncedBob.bobberX,
+      bobberY: syncedBob.bobberY,
     });
 
     const curIslandId = store.getCurrentIsland().id;
+
+    // 4b. Remote Players' Bobber Cast Arc, Splashdown Particles, Glow & Reeling Splash FX
+    const livePeers = net.getRemotePlayers();
+    for (const rp of livePeers) {
+      if ((rp.islandId || 'chibi') !== curIslandId) {
+        rp._prevPhase = rp.fishingPhase || 'idle';
+        rp._castAnim = 1;
+        rp._splashGlow = 0;
+        continue;
+      }
+      const phase = rp.fishingPhase || 'idle';
+      const prevPhase = rp._prevPhase || 'idle';
+      const rpBobberId = rp.bobberId || 'classic';
+      const waterX = clamp(
+        rp.bobberX > 0 ? rp.bobberX : (rp.displayX + rp.facing * 26),
+        WORLD.pierStartX + 34,
+        WORLD.pierEndX - 14
+      );
+      const waterY = resolveRemoteBobberWaterY(rp.bobberY, pierY, height, rp.phaseOffset || 0);
+      const onScreen = (waterX - camX > -120 && waterX - camX < width + 120);
+
+      if (rp._splashGlow > 0) {
+        rp._splashGlow = Math.max(0, rp._splashGlow - dt * 1.45);
+      }
+
+      if (phase === 'idle') {
+        rp._castAnim = 1;
+        rp._visBobberX = waterX;
+        rp._visBobberY = waterY;
+        rp._prevPhase = 'idle';
+        rp._lastWaterX = 0;
+        continue;
+      }
+
+      if (rp.happyTimer > 0 && phase !== 'idle') {
+        rp.happyTimer = 0;
+      }
+
+      // Detect fresh cast: idle -> active OR new bobberX target while casting/waiting
+      const startedFreshCast =
+        (prevPhase === 'idle' && phase !== 'idle') ||
+        (phase === 'casting' && prevPhase !== 'casting') ||
+        (rp._lastWaterX > 0 && Math.abs(waterX - rp._lastWaterX) > 28 && phase !== 'reeling');
+
+      if (startedFreshCast) {
+        rp._castStartX = rp.displayX + rp.facing * 32;
+        rp._castStartY = pierY - 36;
+        rp._castAnim = 0;
+        rp._landedSplash = false;
+      } else if (rp._castAnim === undefined) {
+        // Already fishing when we entered room -> place straight into water with gentle splash
+        rp._castAnim = 1;
+        rp._landedSplash = true;
+      }
+      rp._lastWaterX = waterX;
+
+      if (rp._castAnim < 1) {
+        rp._castAnim = Math.min(1, rp._castAnim + dt * 2.3);
+        const t = rp._castAnim;
+        const arc = Math.sin(t * Math.PI) * 72;
+        rp._visBobberX = lerp(rp._castStartX ?? (rp.displayX + rp.facing * 32), waterX, t);
+        rp._visBobberY = lerp(rp._castStartY ?? (pierY - 36), waterY, t) - arc;
+        if (onScreen && Math.random() < dt * (rpBobberId === 'classic' ? 14 : 34)) {
+          spawnBobberCastTrail(rp._visBobberX, rp._visBobberY, rpBobberId);
+        }
+        if (t >= 1 && !rp._landedSplash) {
+          rp._landedSplash = true;
+          rp._splashGlow = 1.0;
+          if (onScreen) {
+            spawnBobberSplash(waterX, waterY, rpBobberId);
+            spawnRipple(waterX, waterY, 34);
+          }
+        }
+      } else {
+        // Safely floating / biting / reeling in the water (NEVER in the sky!)
+        if (phase === 'bite' && prevPhase !== 'bite') {
+          rp._splashGlow = 1.0;
+          if (onScreen) {
+            spawnBobberSplash(waterX, waterY, rpBobberId);
+            spawnRipple(waterX, waterY, 36);
+          }
+        } else if (phase === 'reeling' && prevPhase !== 'reeling') {
+          rp._splashGlow = 1.0;
+          if (onScreen) {
+            spawnBobberSplash(waterX, waterY, rpBobberId);
+            spawnRipple(waterX, waterY, 38);
+          }
+        }
+
+        if (phase === 'reeling') {
+          const pOff = rp.phaseOffset || 0;
+          rp._visBobberX = waterX + Math.sin(time * 8.5 + pOff) * 14;
+          rp._visBobberY = waterY + Math.sin(time * 19 + pOff) * 3.8;
+          if (onScreen) {
+            if (Math.random() < dt * 7.5) {
+              const pal = getBobberPalette(rpBobberId);
+              spawnSplash(rp._visBobberX, rp._visBobberY, 3, pal[Math.floor(Math.random() * pal.length)]);
+            }
+            if (Math.random() < dt * 4.5) {
+              spawnRipple(rp._visBobberX, rp._visBobberY, 30);
+            }
+            if (rpBobberId !== 'classic' && Math.random() < dt * 7) {
+              spawnBobberAmbient(rp._visBobberX, rp._visBobberY, rpBobberId);
+            }
+          }
+        } else if (phase === 'bite') {
+          rp._visBobberX = waterX;
+          rp._visBobberY = waterY + 6 + Math.sin(time * 28 + (rp.phaseOffset || 0)) * 3;
+          if (onScreen) {
+            if (Math.random() < dt * 5.5) spawnRipple(waterX, waterY, 28);
+            if (rpBobberId !== 'classic' && Math.random() < dt * 10) {
+              spawnBobberAmbient(waterX, waterY, rpBobberId);
+            }
+          }
+        } else {
+          // 'waiting' (or lingering 'casting' packet after local arc already landed in water)
+          rp._visBobberX = waterX;
+          rp._visBobberY = waterY + Math.sin(time * 4.2 + (rp.phaseOffset || 0)) * 3;
+          if (onScreen) {
+            if (Math.random() < dt * 1.3) spawnRipple(waterX, waterY, 22);
+            if (rpBobberId !== 'classic' && Math.random() < dt * (rpBobberId === 'rainbow' ? 7.0 : 4.2)) {
+              spawnBobberAmbient(waterX, waterY, rpBobberId);
+            }
+          }
+        }
+      }
+
+      rp._prevPhase = phase;
+    }
     for (const peer of peers) {
       if (peer.island !== curIslandId) continue;
       if (peer.bubbleDuration > 0) {
@@ -560,6 +748,9 @@ export function createGameEngine(platform) {
     }
 
     // 5. Fishing State Machine
+    if (fishing.splashGlow > 0) {
+      fishing.splashGlow = Math.max(0, fishing.splashGlow - dt * 1.45);
+    }
     const equippedBobberId = store.state.equippedBobberId || 'classic';
     if (fishing.phase === 'casting') {
       fishing.castProgress += dt * 2.3;
@@ -574,6 +765,7 @@ export function createGameEngine(platform) {
       if (t >= 1) {
         fishing.phase = 'waiting';
         fishing.timer = 0;
+        fishing.splashGlow = 1.0;
         spawnBobberSplash(fishing.targetX, fishing.targetY, equippedBobberId);
         spawnRipple(fishing.targetX, fishing.targetY, 34);
       }
@@ -588,6 +780,8 @@ export function createGameEngine(platform) {
       if (fishing.timer >= fishing.waitDuration) {
         fishing.phase = 'bite';
         fishing.timer = 0;
+        fishing.splashGlow = 1.0;
+        net.notifyFishingPhaseChanged();
         spawnBobberSplash(fishing.targetX, fishing.targetY, equippedBobberId);
         spawnRipple(fishing.targetX, fishing.targetY, 36);
         platform.sfx.playBite();
@@ -1203,13 +1397,46 @@ export function createGameEngine(platform) {
       drawRadialGlow(pierLanternX, pierLanternY, 46 * lFlicker, 'rgba(254, 240, 138, 0.28)', 'rgba(245, 158, 11, 0.08)');
     }
 
-    // Bobber Bite / Rare Fish Glow highlight in water
+    // Bobber Skin Glow, Splashdown Burst & Bite/Reel Light in Water (Local + Remote Players!)
     if (fishing.phase !== 'idle') {
       const bx = fishing.bobberX - camX;
       const by = fishing.bobberY;
+      const myBobberId = store.state.equippedBobberId || 'classic';
       const isRareReel = fishing.phase === 'reeling' && fishing.hooked && RARITIES[fishing.hooked.species.rarity].order >= 3;
+      const pulse = 0.90 + 0.12 * Math.sin(time * 8);
+      if (fishing.splashGlow > 0.02) {
+        const [cIn, cOut] = getBobberGlowColors(myBobberId, 1.35 * fishing.splashGlow);
+        drawRadialGlow(bx, by, 26 + 34 * (1 - fishing.splashGlow * 0.4), cIn, cOut);
+      }
       if (fishing.phase === 'bite' || isRareReel) {
-        drawRadialGlow(bx, by, isRareReel ? 46 : 34, 'rgba(253, 224, 71, 0.42)', 'rgba(56, 189, 248, 0.14)');
+        drawRadialGlow(bx, by, (isRareReel ? 48 : 36) * pulse, 'rgba(253, 224, 71, 0.46)', 'rgba(56, 189, 248, 0.16)');
+      } else if (myBobberId !== 'classic') {
+        const [cIn, cOut] = getBobberGlowColors(myBobberId, fishing.phase === 'reeling' ? 1.15 : 0.78);
+        drawRadialGlow(bx, by, (myBobberId === 'rainbow' ? 36 : 28) * pulse, cIn, cOut);
+      }
+    }
+
+    const activeIslandId = store.getCurrentIsland().id;
+    for (const rp of net.getRemotePlayers()) {
+      if ((rp.islandId || 'chibi') !== activeIslandId) continue;
+      if (!rp.fishingPhase || rp.fishingPhase === 'idle') continue;
+      const rbx = (rp._visBobberX || rp.bobberX) - camX;
+      if (rbx < -60 || rbx > width + 60) continue;
+      const rby = rp._visBobberY || resolveRemoteBobberWaterY(rp.bobberY, pierY, height, rp.phaseOffset || 0);
+      const rpBobberId = rp.bobberId || 'classic';
+      const pulse = 0.90 + 0.12 * Math.sin(time * 8 + (rp.phaseOffset || 0));
+      if (rp._splashGlow > 0.02) {
+        const [cIn, cOut] = getBobberGlowColors(rpBobberId, 1.35 * rp._splashGlow);
+        drawRadialGlow(rbx, rby, 26 + 34 * (1 - rp._splashGlow * 0.4), cIn, cOut);
+      }
+      if (rp.fishingPhase === 'bite' || rp.fishingPhase === 'reeling') {
+        const [cIn, cOut] = rpBobberId === 'classic'
+          ? ['rgba(253, 224, 71, 0.44)', 'rgba(56, 189, 248, 0.15)']
+          : getBobberGlowColors(rpBobberId, 1.25);
+        drawRadialGlow(rbx, rby, (rp.fishingPhase === 'reeling' ? 42 : 34) * pulse, cIn, cOut);
+      } else if (rpBobberId !== 'classic') {
+        const [cIn, cOut] = getBobberGlowColors(rpBobberId, 0.78);
+        drawRadialGlow(rbx, rby, (rpBobberId === 'rainbow' ? 34 : 26) * pulse, cIn, cOut);
       }
     }
 
@@ -1539,7 +1766,8 @@ export function createGameEngine(platform) {
 
       const isRpHappy = rp.happyTimer > 0;
       const isRpReeling = rp.fishingPhase === 'reeling';
-      const isRpCasting = rp.fishingPhase === 'casting' || rp.fishingPhase === 'bite';
+      const isRpBite = rp.fishingPhase === 'bite';
+      const isRpCasting = (rp.fishingPhase === 'casting' && (rp._castAnim ?? 1) < 1) || isRpBite;
       const isRpMoving = rp.isWalking || Math.abs(rp.x - rp.displayX) > 2.5;
       const rpFrame = isRpHappy
         ? PLAYER_FRAMES.HAPPY
@@ -1553,19 +1781,24 @@ export function createGameEngine(platform) {
                 ? PLAYER_FRAMES.IDLE_2
                 : PLAYER_FRAMES.IDLE_1;
 
+      const rpReelShakeY = isRpReeling ? Math.round(Math.sin(time * 22 + rp.phaseOffset) * 2.4) : 0;
+      const rpReelShakeX = isRpReeling ? Math.round(Math.cos(time * 20 + rp.phaseOffset) * 1.4) : 0;
       const rpBob = isRpHappy
         ? -Math.abs(Math.round(Math.sin(time * 9) * 7))
         : isRpMoving
           ? -Math.abs(Math.round(Math.sin(rp.walkAnim * 2) * 3))
-          : Math.round(Math.sin(time * 2.8 + rp.phaseOffset) * 1.2);
+          : isRpReeling
+            ? rpReelShakeY
+            : Math.round(Math.sin(time * 2.8 + rp.phaseOffset) * 1.2);
 
       const rpFootY = pierY + 12;
       const rpSize = 78;
+      const rpDrawX = rx + rpReelShakeX;
       if (rp.petId) {
         drawCompanionPet(rp.petId, rp.petX ?? (rp.displayX - rp.facing * 42), pierY, isRpMoving, rp.facing, rp.phaseOffset);
       }
       drawSoftShadow(rx, pierY + 9, 22, 6, 1.0, 0.72);
-      sprites.drawPlayer(ctx, rpFrame, rx, rpFootY + rpBob, rpSize, rp.facing < 0, rp.characterId);
+      sprites.drawPlayer(ctx, rpFrame, rpDrawX, rpFootY + rpBob, rpSize, rp.facing < 0, rp.characterId);
 
       // Rod is HIDDEN when holding a fish OR when walking on the island; visible on the pier!
       const rpOnPier = rp.displayX >= WORLD.pierStartX + 14;
@@ -1573,21 +1806,44 @@ export function createGameEngine(platform) {
       const rpShowRod = !isRpHappy && !rpHasHeldFish && (rpOnPier || (rp.fishingPhase && rp.fishingPhase !== 'idle'));
 
       if (rpShowRod) {
-        const rpHandX = rx + rp.facing * (isRpReeling ? 15 : 13);
+        const rpHandX = rpDrawX + rp.facing * (isRpReeling ? 15 : isRpCasting ? 18 : 13);
         const rpHandY = rpFootY - 24 + rpBob;
-        const rpAngle = isRpReeling ? -0.32 : isRpCasting ? 0.25 : 0.04;
+        const rpAngle = isRpReeling
+          ? (-0.36 + Math.sin(time * 19 + rp.phaseOffset) * 0.11)
+          : isRpCasting
+            ? 0.28
+            : 0.04;
         const rpRod = sprites.drawHeldRod(ctx, rp.rodId || 'bamboo', rpHandX, rpHandY, 68, rp.facing, rpAngle);
 
-        if (rp.fishingPhase && rp.fishingPhase !== 'idle' && rp.bobberX > 0) {
-          const rbx = Math.round(rp.bobberX - camX);
-          const rby = Math.round(rp.bobberY || (pierY + 104));
-          ctx.strokeStyle = isRpReeling ? '#fde047' : 'rgba(248, 250, 252, 0.72)';
-          ctx.lineWidth = 1.5;
+        if (rp.fishingPhase && rp.fishingPhase !== 'idle') {
+          const fallbackWaterX = clamp(
+            rp.bobberX > 0 ? rp.bobberX : (rp.displayX + rp.facing * 26),
+            WORLD.pierStartX + 34,
+            WORLD.pierEndX - 14
+          );
+          const fallbackWaterY = resolveRemoteBobberWaterY(rp.bobberY, pierY, height, rp.phaseOffset || 0);
+          const rbx = Math.round((rp._visBobberX ?? fallbackWaterX) - camX);
+          const rby = Math.round(rp._visBobberY ?? fallbackWaterY);
+          const rpBobberId = rp.bobberId || 'classic';
+          ctx.strokeStyle = isRpReeling ? '#fde047' : 'rgba(248, 250, 252, 0.78)';
+          ctx.lineWidth = isRpReeling ? 2.1 : 1.5;
           ctx.beginPath();
           ctx.moveTo(rpRod.tipX, rpRod.tipY);
-          ctx.quadraticCurveTo((rpRod.tipX + rbx) * 0.5, Math.max(rpRod.tipY, rby) - 18, rbx, rby);
+          ctx.quadraticCurveTo((rpRod.tipX + rbx) * 0.5, Math.max(rpRod.tipY, rby) - (isRpReeling ? 4 : 20), rbx, rby);
           ctx.stroke();
-          drawBobberSprite(rbx, rby, rp.bobberId || 'classic');
+          drawBobberSprite(rbx, rby, rpBobberId);
+
+          if (isRpBite) {
+            const pulse = 1 + Math.sin(time * 24 + rp.phaseOffset) * 0.12;
+            const ax = rbx;
+            const ay = rby - 32;
+            drawPixelBox(ax - 12 * pulse, ay - 13 * pulse, 24 * pulse, 24 * pulse, '#facc15', '#0f172a');
+            ctx.fillStyle = '#dc2626';
+            ctx.font = `bold ${Math.round(18 * pulse)}px ${FONT_FAMILY}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('!', ax, ay - 1);
+          }
         }
       }
 

@@ -23,6 +23,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   let reconnectTimer = null;
   let httpPollTimer = null;
   let httpPollInFlight = false;
+  let pendingPhaseSync = false;
+  let phaseSyncTimer = null;
   let lastSendTs = 0;
   let lastSentKey = '';
   let localPlayerId = null;
@@ -373,6 +375,15 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       connected = false;
     } finally {
       httpPollInFlight = false;
+      if (pendingPhaseSync && !isAppHidden) {
+        pendingPhaseSync = false;
+        if (!phaseSyncTimer) {
+          phaseSyncTimer = setTimeout(() => {
+            phaseSyncTimer = null;
+            runHttpSyncOnce().finally(() => scheduleNextHttpSync());
+          }, 140);
+        }
+      }
     }
   }
 
@@ -513,7 +524,31 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1, isWalking: false, fishingPhase: 'idle' };
       sendLocalState(local);
     } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
-      runHttpSyncOnce();
+      if (httpPollInFlight) pendingPhaseSync = true;
+      else runHttpSyncOnce();
+    }
+  }
+
+  function notifyFishingPhaseChanged() {
+    lastSentKey = '';
+    if (connected && socket) {
+      const local = callbacks.getLocalState ? callbacks.getLocalState() : { x: 895, facing: 1, isWalking: false, fishingPhase: 'idle' };
+      sendLocalState(local);
+      return;
+    }
+    if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL && !isAppHidden && localPlayerId) {
+      if (httpPollInFlight) {
+        pendingPhaseSync = true;
+        return;
+      }
+      if (phaseSyncTimer) {
+        clearTimeout(phaseSyncTimer);
+        phaseSyncTimer = null;
+      }
+      phaseSyncTimer = setTimeout(() => {
+        phaseSyncTimer = null;
+        runHttpSyncOnce().finally(() => scheduleNextHttpSync());
+      }, 180);
     }
   }
 
@@ -615,7 +650,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         totalCaught: store.state.totalCaught,
       }));
     } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
-      runHttpSyncOnce();
+      if (httpPollInFlight) pendingPhaseSync = true;
+      else runHttpSyncOnce();
     }
     syncScore();
   }
@@ -687,7 +723,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         heldFish: getSerializedHeldFish(),
       }));
     } else if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
-      runHttpSyncOnce();
+      if (httpPollInFlight) pendingPhaseSync = true;
+      else runHttpSyncOnce();
     }
   }
 
@@ -698,6 +735,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     sendLocalState,
     notifyHeldFishChanged: notifyCosmeticsChanged,
     notifyCosmeticsChanged,
+    notifyFishingPhaseChanged,
     startRoomParty,
     sendChat,
     setChatOpen,
