@@ -3877,14 +3877,15 @@ export function createGameEngine(platform) {
 
     // Player Stats Card
     const statsY = sY + rowsCount * (sCardH + sGap) + 6;
-    drawPixelBox(mx + 14, statsY, mw - 28, 206, '#1e293b', '#334155');
+    const statsH = 172;
+    drawPixelBox(mx + 14, statsY, mw - 28, statsH, '#1e293b', '#334155');
     ctx.textAlign = 'left';
     ctx.fillStyle = '#7dd3fc';
-    ctx.font = `bold 12px ${FONT_FAMILY}`;
-    ctx.fillText('STATISTIK & MULTIPLAYER', mx + 26, statsY + 18);
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillText('STATISTIK & MULTIPLAYER', mx + 26, statsY + 16);
 
     if (!platform.isTikTok) {
-      drawPixelButton('edit_name', mx + mw - 104, statsY + 7, 78, 22, 'UBAH NAMA', {
+      drawPixelButton('edit_name', mx + mw - 104, statsY + 5, 78, 21, 'UBAH NAMA', {
         fill: '#2563eb',
         highlight: '#60a5fa',
         fontSize: 9,
@@ -3910,21 +3911,82 @@ export function createGameEngine(platform) {
       ['Pelampung', curBobber.name, curBobber.accent],
     ];
     rows.forEach(([k, v, col], idx) => {
-      const ry = statsY + 40 + idx * 19;
+      const ry = statsY + 34 + idx * 17;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#94a3b8';
-      ctx.font = `11px ${FONT_FAMILY}`;
+      ctx.font = `10px ${FONT_FAMILY}`;
       ctx.fillText(k, mx + 26, ry);
       ctx.textAlign = 'right';
       ctx.fillStyle = col;
-      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
       ctx.fillText(v, mx + mw - 26, ry);
     });
 
+    // Mode App (PWA Install tanpa bar web) & Fullscreen Toggle!
+    if (!platform.isTikTok) {
+      const appRowY = statsY + statsH + 8;
+      const btnGap = 8;
+      const halfW = Math.floor((mw - 28 - btnGap) / 2);
+      const isFull = platform.isFullscreen?.();
+      const isStandalone = platform.isStandaloneMode?.();
+      const canInstall = platform.canInstallApp?.();
+
+      drawPixelButton(
+        'prof_fullscreen',
+        mx + 14,
+        appRowY,
+        halfW,
+        32,
+        isFull ? '⛶ KELUAR FULL' : '⛶ LAYAR PENUH',
+        {
+          fill: isFull ? '#475569' : '#0284c7',
+          highlight: isFull ? '#64748b' : '#38bdf8',
+          fontSize: 10,
+          onClick: () => {
+            platform.sfx.playClick();
+            platform.toggleFullscreen?.().then((nowFull) => {
+              addFloatText(width / 2, height * 0.28, nowFull ? 'MODE LAYAR PENUH!' : 'LAYAR NORMAL', '#7dd3fc');
+            });
+          },
+        }
+      );
+
+      drawPixelButton(
+        'prof_install_app',
+        mx + 14 + halfW + btnGap,
+        appRowY,
+        halfW,
+        32,
+        isStandalone ? '✓ MODE APP AKTIF' : '📲 INSTALL APP',
+        {
+          fill: isStandalone ? '#15803d' : canInstall ? '#16a34a' : '#7c3aed',
+          highlight: isStandalone ? '#4ade80' : canInstall ? '#4ade80' : '#a855f7',
+          fontSize: 10,
+          onClick: () => {
+            platform.sfx.playClick();
+            if (isStandalone) {
+              addFloatText(width / 2, height * 0.28, 'SUDAH DALAM MODE APP!', '#4ade80');
+              return;
+            }
+            platform.promptInstallApp?.().then((res) => {
+              if (res === 'accepted') {
+                platform.sfx.playCatch(true);
+                addFloatText(width / 2, height * 0.28, 'APP CHIBI CAST TERPASANG!', '#4ade80');
+              } else if (res === 'ios_hint') {
+                addFloatText(width / 2, height * 0.28, 'Safari: Share > Layar Utama!', '#fde047');
+              } else if (res === 'manual_hint') {
+                addFloatText(width / 2, height * 0.28, 'Menu Chrome (⋮) > Install App!', '#fde047');
+              }
+            });
+          },
+        }
+      );
+    }
+
     ctx.textAlign = 'center';
     ctx.fillStyle = '#64748b';
-    ctx.font = `10px ${FONT_FAMILY}`;
-    ctx.fillText('Skin, Pet, Pelampung & Pulau tersimpan otomatis.', mx + mw / 2, my + mh - 16);
+    ctx.font = `9px ${FONT_FAMILY}`;
+    ctx.fillText('Install App untuk main layar penuh tanpa bar browser!', mx + mw / 2, my + mh - 12);
   }
 
   function render() {

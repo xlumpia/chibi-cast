@@ -228,6 +228,91 @@ export function createPlatform() {
   let screenWidth = 390;
   let screenHeight = 844;
   let pixelRatio = 2;
+  let deferredInstallPrompt = null;
+  let appInstalled = false;
+
+  if (!isTikTok && typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      appInstalled = true;
+    });
+  }
+
+  function isStandaloneMode() {
+    if (isTikTok || typeof window === 'undefined') return false;
+    if (appInstalled) return true;
+    try {
+      return (
+        window.matchMedia('(display-mode: fullscreen)').matches ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isFullscreen() {
+    if (isTikTok || typeof document === 'undefined') return false;
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  async function toggleFullscreen() {
+    if (isTikTok || typeof document === 'undefined') return false;
+    try {
+      if (isFullscreen()) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFn) await exitFn.call(document);
+        return false;
+      }
+      const root = document.documentElement;
+      const reqFn = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (reqFn) {
+        await reqFn.call(root, { navigationUI: 'hide' });
+        return true;
+      }
+    } catch {
+      try {
+        const root = document.documentElement;
+        const reqFn = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (reqFn) {
+          await reqFn.call(root);
+          return true;
+        }
+      } catch {}
+    }
+    return isFullscreen();
+  }
+
+  function canInstallApp() {
+    return !isTikTok && !isStandaloneMode() && Boolean(deferredInstallPrompt);
+  }
+
+  async function promptInstallApp() {
+    if (isTikTok) return 'unsupported';
+    if (isStandaloneMode()) return 'installed';
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          deferredInstallPrompt = null;
+          appInstalled = true;
+          return 'accepted';
+        }
+        return 'dismissed';
+      } catch {
+        return 'manual_hint';
+      }
+    }
+    const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+    const isIOS = /iPad|iPhone|iPod/.test(ua);
+    return isIOS ? 'ios_hint' : 'manual_hint';
+  }
 
   if (isTikTok) {
     const sys = tt.getSystemInfoSync ? tt.getSystemInfoSync() : { windowWidth: 390, windowHeight: 844, pixelRatio: 2 };
@@ -253,6 +338,8 @@ export function createPlatform() {
     };
     updateSize();
     window.addEventListener('resize', updateSize);
+    document.addEventListener('fullscreenchange', () => setTimeout(updateSize, 80));
+    document.addEventListener('webkitfullscreenchange', () => setTimeout(updateSize, 80));
     mainCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
     mainCanvas.addEventListener('selectstart', (e) => e.preventDefault());
   }
@@ -506,6 +593,11 @@ export function createPlatform() {
     login,
     promptNickname,
     promptChat,
+    isStandaloneMode,
+    isFullscreen,
+    toggleFullscreen,
+    canInstallApp,
+    promptInstallApp,
     httpRequest,
     connectSocket,
     requestFrame(cb) {

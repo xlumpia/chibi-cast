@@ -4,8 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0d1321" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Chibi Cast" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <meta property="og:title" content="Chibi Cast — 2D Pixel Fishing Hangout" />
   <meta property="og:description" content="Game memancing 2D pixel chibi santai! Lempar kail, tangkap ikan langka, upgrade joran, dan bersaing di leaderboard global." />
   <meta property="og:image" content="/store-assets/chibi-cast-icon-512.png" />
@@ -67,7 +70,7 @@
         cursor: pointer;
       }
     }
-    @media (max-width: 520px) {
+    @media (max-width: 520px), (display-mode: standalone), (display-mode: fullscreen) {
       #phone-frame {
         width: 100vw;
         height: 100dvh;
@@ -77,10 +80,26 @@
         box-shadow: none;
       }
     }
+    @media (min-width: 521px) and (display-mode: standalone), (min-width: 521px) and (display-mode: fullscreen) {
+      #phone-frame {
+        width: min(100vw, calc(100dvh * 9 / 16));
+        height: 100dvh;
+        max-width: 480px;
+        max-height: none;
+        border-radius: 0;
+      }
+    }
   </style>
 </head>
 <body>
   <div id="phone-frame"></div>
-  <script type="module" src="./game.js?v=9"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+  <script type="module" src="./game.js?v=10"></script>
 </body>
 </html>
