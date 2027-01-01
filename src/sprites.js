@@ -114,8 +114,11 @@ PETS.forEach((p, idx) => {
 const SKIN_SHEET_MAP = {
   boy: 'playerBoy',
   girl: 'playerGirl',
+  sakura_girl: 'playerSakuraGirl',
   pirate: 'playerPirate',
+  dino_pink: 'playerDinoPink',
   dino: 'playerDino',
+  queen: 'playerQueen',
   sultan: 'playerSultan',
 };
 
@@ -155,11 +158,14 @@ export function createSpriteBank(platform) {
   const fishSilCache = new Map();
 
   const images = {
-    playerBoy:    { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    playerGirl:   { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    playerPirate: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    playerDino:   { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
-    playerSultan: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerBoy:        { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerGirl:       { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerSakuraGirl: { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerPirate:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerDinoPink:   { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerDino:       { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerQueen:      { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerSultan:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     pets:         { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
     npcs:         { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
     buildings:    { img: null, ready: false, cols: 2, rows: 2, cellW: 256, cellH: 256 },
@@ -187,11 +193,14 @@ export function createSpriteBank(platform) {
     img.src = src;
   }
 
-  loadSheet('playerBoy',    './assets/player_sheet.png');
-  loadSheet('playerGirl',   './assets/player_female_sheet.png');
-  loadSheet('playerPirate', './assets/player_pirate_sheet.png');
-  loadSheet('playerDino',   './assets/player_dino_sheet.png');
-  loadSheet('playerSultan', './assets/player_sultan_sheet.png');
+  loadSheet('playerBoy',        './assets/player_sheet.png');
+  loadSheet('playerGirl',       './assets/player_female_sheet.png');
+  loadSheet('playerSakuraGirl', './assets/player_sakura_girl_sheet.png');
+  loadSheet('playerPirate',     './assets/player_pirate_sheet.png');
+  loadSheet('playerDinoPink',   './assets/player_dino_pink_sheet.png');
+  loadSheet('playerDino',       './assets/player_dino_sheet.png');
+  loadSheet('playerQueen',      './assets/player_queen_sheet.png');
+  loadSheet('playerSultan',     './assets/player_sultan_sheet.png');
   loadSheet('pets',         './assets/pets_sheet.png');
   loadSheet('npcs',         './assets/npcs_sheet.png');
   loadSheet('buildings',    './assets/buildings_sheet.png');

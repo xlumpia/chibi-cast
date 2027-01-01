@@ -218,6 +218,71 @@ export function createGameEngine(platform) {
     }
   }
 
+  function getBobberPalette(bobberId) {
+    if (bobberId === 'duck') return ['#facc15', '#fef08a', '#ffffff', '#fb923c'];
+    if (bobberId === 'sakura') return ['#f472b6', '#f9a8d4', '#fbcfe8', '#ffffff'];
+    if (bobberId === 'star') return ['#38bdf8', '#fde047', '#ffffff', '#7dd3fc'];
+    if (bobberId === 'rainbow') return ['#f43f5e', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#c084fc'];
+    return ['#e0f2fe', '#bae6fd', '#ffffff'];
+  }
+
+  function spawnBobberCastTrail(worldX, y, bobberId) {
+    const pal = getBobberPalette(bobberId);
+    const count = bobberId === 'rainbow' ? 3 : bobberId === 'classic' ? 1 : 2;
+    const isPetal = bobberId === 'sakura';
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        x: worldX + (Math.random() * 8 - 4),
+        y: y + (Math.random() * 8 - 4),
+        vx: (Math.random() * 2 - 1) * (isPetal ? 28 : 18),
+        vy: isPetal ? (-8 - Math.random() * 14) : (-10 - Math.random() * 22),
+        size: bobberId === 'rainbow' || bobberId === 'star' ? (3 + Math.floor(Math.random() * 3)) : (3 + Math.floor(Math.random() * 2)),
+        color: pal[Math.floor(Math.random() * pal.length)],
+        life: isPetal ? 0.65 : 0.42,
+        maxLife: isPetal ? 0.65 : 0.42,
+        gravity: isPetal ? 38 : 95,
+      });
+    }
+  }
+
+  function spawnBobberSplash(worldX, y, bobberId) {
+    const pal = getBobberPalette(bobberId);
+    const isPetal = bobberId === 'sakura';
+    const count = bobberId === 'rainbow' ? 22 : bobberId === 'star' ? 18 : bobberId === 'sakura' ? 16 : bobberId === 'duck' ? 14 : 10;
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * (0.10 + Math.random() * 0.80);
+      const spd = (bobberId === 'rainbow' || bobberId === 'star' ? 52 : 40) + Math.random() * 82;
+      particles.push({
+        x: worldX,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (isPetal ? 26 : 18),
+        size: 3 + Math.floor(Math.random() * 3),
+        color: pal[i % pal.length],
+        life: isPetal ? (0.75 + Math.random() * 0.45) : (0.50 + Math.random() * 0.38),
+        maxLife: isPetal ? 1.2 : 0.88,
+        gravity: isPetal ? 55 : 200,
+      });
+    }
+  }
+
+  function spawnBobberAmbient(worldX, y, bobberId) {
+    if (!bobberId || bobberId === 'classic') return;
+    const pal = getBobberPalette(bobberId);
+    const isPetal = bobberId === 'sakura';
+    particles.push({
+      x: worldX + (Math.random() * 16 - 8),
+      y: y - 4 + (Math.random() * 6 - 3),
+      vx: (Math.random() * 2 - 1) * (isPetal ? 18 : 10),
+      vy: -14 - Math.random() * 18,
+      size: 3 + (Math.random() < 0.35 ? 1 : 0),
+      color: pal[Math.floor(Math.random() * pal.length)],
+      life: 0.55 + Math.random() * 0.3,
+      maxLife: 0.85,
+      gravity: isPetal ? 20 : 12,
+    });
+  }
+
   function spawnDust(worldX, y, dir) {
     particles.push({
       x: worldX,
@@ -476,28 +541,35 @@ export function createGameEngine(platform) {
     }
 
     // 5. Fishing State Machine
+    const equippedBobberId = store.state.equippedBobberId || 'classic';
     if (fishing.phase === 'casting') {
       fishing.castProgress += dt * 2.3;
       const t = clamp(fishing.castProgress, 0, 1);
       fishing.bobberX = lerp(fishing.bobberStartX, fishing.targetX, t);
       const arc = Math.sin(t * Math.PI) * 72;
       fishing.bobberY = lerp(fishing.bobberStartY, fishing.targetY, t) - arc;
+      // Custom skin particle trail while the bobber arcs through the air!
+      if (Math.random() < dt * (equippedBobberId === 'classic' ? 14 : 34)) {
+        spawnBobberCastTrail(fishing.bobberX, fishing.bobberY, equippedBobberId);
+      }
       if (t >= 1) {
         fishing.phase = 'waiting';
         fishing.timer = 0;
-        const bobber = store.getEquippedBobber();
-        spawnSplash(fishing.targetX, fishing.targetY, 10, bobber.splashColor || '#e0f2fe');
-        spawnRipple(fishing.targetX, fishing.targetY, 32);
+        spawnBobberSplash(fishing.targetX, fishing.targetY, equippedBobberId);
+        spawnRipple(fishing.targetX, fishing.targetY, 34);
       }
     } else if (fishing.phase === 'waiting') {
       fishing.timer += dt;
       if (Math.random() < dt * 1.4) {
         spawnRipple(fishing.targetX, fishing.targetY, 22);
       }
+      if (equippedBobberId !== 'classic' && Math.random() < dt * (equippedBobberId === 'rainbow' ? 7.5 : 4.5)) {
+        spawnBobberAmbient(fishing.targetX, fishing.targetY, equippedBobberId);
+      }
       if (fishing.timer >= fishing.waitDuration) {
         fishing.phase = 'bite';
         fishing.timer = 0;
-        spawnSplash(fishing.targetX, fishing.targetY, 12, '#fef08a');
+        spawnBobberSplash(fishing.targetX, fishing.targetY, equippedBobberId);
         spawnRipple(fishing.targetX, fishing.targetY, 36);
         platform.sfx.playBite();
         platform.vibrate('medium');
@@ -506,6 +578,9 @@ export function createGameEngine(platform) {
       fishing.timer += dt;
       if (Math.random() < dt * 6) {
         spawnRipple(fishing.targetX, fishing.targetY, 28);
+      }
+      if (equippedBobberId !== 'classic' && Math.random() < dt * 12) {
+        spawnBobberAmbient(fishing.targetX, fishing.targetY, equippedBobberId);
       }
       if (fishing.timer >= fishing.biteWindow) {
         failCatch('Terlambat tarik!');
@@ -3261,26 +3336,31 @@ export function createGameEngine(platform) {
       },
     });
 
-    // Owned skins horizontal compact cards (shows all unlocked skins!)
+    // Owned skins grid (1 row for <=4 skins, 2 compact rows for 5-8 skins!)
     const ownedList = CHARACTER_SKINS.filter((s) => store.state.ownedSkins.includes(s.id));
+    const cols = Math.min(4, Math.max(2, ownedList.length));
+    const rowsCount = Math.ceil(ownedList.length / cols);
     const sGap = 6;
-    const sCardW = Math.floor((mw - 28 - sGap * (ownedList.length - 1)) / ownedList.length);
-    const sCardH = 114;
+    const sCardW = Math.floor((mw - 28 - sGap * (cols - 1)) / cols);
+    const sCardH = rowsCount > 1 ? 74 : 114;
     const sY = contentY + 28;
     const previewFrame = (time % 3.2) > 2.85 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
 
     ownedList.forEach((ch, idx) => {
-      const cx = mx + 14 + idx * (sCardW + sGap);
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = mx + 14 + col * (sCardW + sGap);
+      const cy = sY + row * (sCardH + sGap);
       const isSel = store.state.characterId === ch.id;
-      drawPixelBox(cx, sY, sCardW, sCardH, isSel ? ch.bg : '#1e293b', isSel ? ch.accent : '#334155');
-      const sprSize = Math.min(72, sCardW - 2);
-      sprites.drawPlayer(ctx, isSel ? PLAYER_FRAMES.HAPPY : previewFrame, cx + sCardW / 2, sY + 84, sprSize, false, ch.id);
+      drawPixelBox(cx, cy, sCardW, sCardH, isSel ? ch.bg : '#1e293b', isSel ? ch.accent : '#334155');
+      const sprSize = rowsCount > 1 ? Math.min(54, sCardW - 4) : Math.min(72, sCardW - 2);
+      sprites.drawPlayer(ctx, isSel ? PLAYER_FRAMES.HAPPY : previewFrame, cx + sCardW / 2, cy + (rowsCount > 1 ? 56 : 84), sprSize, false, ch.id);
       ctx.textAlign = 'center';
       ctx.fillStyle = isSel ? '#fef08a' : '#e2e8f0';
       ctx.font = `bold 8px ${FONT_FAMILY}`;
       const shortN = ch.name.split(' ').pop();
-      ctx.fillText(shortN, cx + sCardW / 2, sY + 100);
-      registerButton(`prof_skin_${ch.id}`, cx, sY, sCardW, sCardH, () => {
+      ctx.fillText(shortN, cx + sCardW / 2, cy + sCardH - 10);
+      registerButton(`prof_skin_${ch.id}`, cx, cy, sCardW, sCardH, () => {
         if (store.state.characterId === ch.id) return;
         store.setCharacter(ch.id);
         pendingCharId = ch.id;
@@ -3293,7 +3373,7 @@ export function createGameEngine(platform) {
     });
 
     // Player Stats Card
-    const statsY = sY + sCardH + 14;
+    const statsY = sY + rowsCount * (sCardH + sGap) + 6;
     drawPixelBox(mx + 14, statsY, mw - 28, 206, '#1e293b', '#334155');
     ctx.textAlign = 'left';
     ctx.fillStyle = '#7dd3fc';
