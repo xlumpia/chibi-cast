@@ -376,6 +376,18 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     });
   }
 
+  function setPlayerName(newName) {
+    const clean = String(newName || '').trim().slice(0, 16);
+    if (!clean) return;
+    localPlayerName = clean;
+    store.state.playerName = clean;
+    store.save();
+    syncScore();
+    if (!CONFIG.SERVER_WS_URL && CONFIG.SERVER_HTTP_URL) {
+      runHttpSyncOnce();
+    }
+  }
+
   return {
     init,
     update,
@@ -383,6 +395,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     sendCatch,
     syncScore,
     fetchLeaderboard,
+    setPlayerName,
     getRemotePlayers() { return Array.from(remotePlayers.values()); },
     getStatus() {
       return {

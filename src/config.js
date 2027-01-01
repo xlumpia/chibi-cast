@@ -1,7 +1,6 @@
 /**
  * Environment & Server Endpoint Configuration
- * In local browser dev preview, auto-connects to the local Node.js server.
- * In TikTok Mini Games, runs cleanly offline until a whitelisted HTTPS/WSS backend is set via `npm run configure`.
+ * Configured for Chibi Cast (Vercel HTTPS Sync + Supabase).
  */
 
 function detectBrowserOrigin() {
@@ -12,11 +11,12 @@ function detectBrowserOrigin() {
 }
 
 const browserOrigin = detectBrowserOrigin();
-const browserWsOrigin = browserOrigin ? browserOrigin.replace(/^http/, 'ws') : null;
+const isLocalDev = Boolean(browserOrigin && (browserOrigin.includes('127.0.0.1') || browserOrigin.includes('localhost')));
+const browserWsOrigin = isLocalDev ? browserOrigin.replace(/^http/, 'ws') : null;
 
 export const CONFIG = {
-  SERVER_HTTP_URL: browserOrigin || '',
+  SERVER_HTTP_URL: browserOrigin || 'https://chibi-cast-api.vercel.app',
   SERVER_WS_URL: browserWsOrigin ? `${browserWsOrigin}/ws` : '',
   DEFAULT_ROOM: 'dermaga-1',
-  ENABLE_MULTIPLAYER: Boolean(browserOrigin),
+  ENABLE_MULTIPLAYER: true,
 };

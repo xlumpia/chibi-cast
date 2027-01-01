@@ -2,13 +2,23 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Chibi Cast — TikTok Mini Game</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1321" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta property="og:title" content="Chibi Cast — 2D Pixel Fishing Hangout" />
+  <meta property="og:description" content="Game memancing 2D pixel chibi santai! Lempar kail, tangkap ikan langka, upgrade joran, dan bersaing di leaderboard global." />
+  <meta property="og:image" content="/store-assets/chibi-cast-icon-512.png" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/png" href="./store-assets/chibi-cast-icon-512.png" />
+  <link rel="apple-touch-icon" href="./store-assets/chibi-cast-icon-512.png" />
+  <title>Chibi Cast — 2D Pixel Fishing</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%;
       height: 100%;
+      height: 100dvh;
       background: #0d1321;
       display: flex;
       align-items: center;
@@ -21,9 +31,9 @@
     }
     #phone-frame {
       position: relative;
-      width: min(100vw, calc(100vh * 9 / 16));
-      height: min(100vh, calc(100vw * 16 / 9));
-      max-width: 430px;
+      width: min(100vw, calc(100dvh * 9 / 16));
+      height: min(100dvh, calc(100vw * 16 / 9));
+      max-width: 440px;
       max-height: 932px;
       border-radius: 18px;
       overflow: hidden;
@@ -37,10 +47,10 @@
       image-rendering: pixelated;
       cursor: pointer;
     }
-    @media (max-width: 480px) {
+    @media (max-width: 520px) {
       #phone-frame {
         width: 100vw;
-        height: 100vh;
+        height: 100dvh;
         max-width: none;
         max-height: none;
         border-radius: 0;

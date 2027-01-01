@@ -39,6 +39,10 @@ create table if not exists public.room_peers (
 create index if not exists idx_room_peers_room_seen
   on public.room_peers (room, last_seen desc);
 
--- 3. Enable Row Level Security (only Vercel backend using SERVICE_ROLE_KEY accesses tables)
+-- 3. Enable Row Level Security & grant privileges to Vercel backend service_role
 alter table public.leaderboard enable row level security;
 alter table public.room_peers enable row level security;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.leaderboard to service_role;
+grant select, insert, update, delete on table public.room_peers to service_role;

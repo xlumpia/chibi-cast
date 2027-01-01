@@ -2271,11 +2271,27 @@ export function createGameEngine(platform) {
 
     // Player Stats Card
     const statsY = contentY + 204;
-    drawPixelBox(mx + 14, statsY, mw - 28, 160, '#1e293b', '#334155');
+    drawPixelBox(mx + 14, statsY, mw - 28, 166, '#1e293b', '#334155');
     ctx.textAlign = 'left';
     ctx.fillStyle = '#7dd3fc';
     ctx.font = `bold 12px ${FONT_FAMILY}`;
     ctx.fillText('STATISTIK & MULTIPLAYER', mx + 26, statsY + 18);
+
+    if (!platform.isTikTok) {
+      drawPixelButton('edit_name', mx + mw - 104, statsY + 7, 78, 22, 'UBAH NAMA', {
+        fill: '#2563eb',
+        highlight: '#60a5fa',
+        fontSize: 9,
+        onClick: () => {
+          const next = platform.promptNickname?.(netStatus.playerName);
+          if (next) {
+            net.setPlayerName(next);
+            platform.sfx.playCoin();
+            addFloatText(width / 2, height * 0.28, `NAMA: ${next}`, '#fef08a');
+          }
+        },
+      });
+    }
 
     const rows = [
       ['Nama', netStatus.playerName, '#ffffff'],

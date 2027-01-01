@@ -358,15 +358,20 @@ export function createPlatform() {
       });
     }
 
-    // In browser, support ?name=Bimo&room=dermaga-1 for instant 2-tab multiplayer testing!
+    // In browser, support ?name=Bimo&room=dermaga-1 for 2-tab testing, or persistent localStorage guest ID!
     const customName = getQueryParam('name');
-    const storageKey = customName ? `chibi_guest_id_${customName}` : 'chibi_guest_id';
+    const idKey = customName ? `chibi_guest_id_${customName}` : 'chibi_guest_id_v1';
     let guestId = null;
+    let savedName = null;
     try {
-      guestId = globalThis.sessionStorage?.getItem(storageKey);
+      const storeObj = customName ? globalThis.sessionStorage : globalThis.localStorage;
+      guestId = storeObj?.getItem(idKey);
       if (!guestId) {
         guestId = 'p_' + Math.random().toString(36).slice(2, 8);
-        globalThis.sessionStorage?.setItem(storageKey, guestId);
+        storeObj?.setItem(idKey, guestId);
+      }
+      if (!customName) {
+        savedName = globalThis.localStorage?.getItem('chibi_player_name_v1');
       }
     } catch {
       guestId = 'p_' + Math.random().toString(36).slice(2, 8);
@@ -376,8 +381,20 @@ export function createPlatform() {
       isTikTok: false,
       code: null,
       guestId,
-      name: customName || `Pemancing_${guestId.slice(-4).toUpperCase()}`,
+      name: customName || savedName || `Pemancing_${guestId.slice(-4).toUpperCase()}`,
     });
+  }
+
+  function promptNickname(currentName) {
+    if (isTikTok || typeof globalThis.prompt !== 'function') return null;
+    const raw = globalThis.prompt('Masukkan nama pemancing (maks 16 huruf):', currentName || '');
+    if (raw === null) return null;
+    const clean = raw.trim().replace(/\s+/g, ' ').slice(0, 16);
+    if (!clean) return null;
+    try {
+      globalThis.localStorage?.setItem('chibi_player_name_v1', clean);
+    } catch {}
+    return clean;
   }
 
   // Unified HTTP JSON Request (TTMinis.game.request on TikTok; fetch in browser)
@@ -471,6 +488,7 @@ export function createPlatform() {
     onHide(fn) { lifecycleHandlers.hide.push(fn); },
     isKeyDown(code) { return keysDown.has(code); },
     login,
+    promptNickname,
     httpRequest,
     connectSocket,
     requestFrame(cb) {
