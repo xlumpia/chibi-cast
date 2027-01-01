@@ -271,7 +271,7 @@ export function createPlatform() {
     return new Image();
   }
 
-  const pointerHandlers = { down: [], move: [], up: [] };
+  const pointerHandlers = { down: [], move: [], up: [], wheel: [] };
   const keysDown = new Set();
 
   if (!isTikTok && typeof window !== 'undefined') {
@@ -345,6 +345,9 @@ export function createPlatform() {
     };
     mainCanvas.addEventListener('pointerup', finish);
     mainCanvas.addEventListener('pointercancel', finish);
+    mainCanvas.addEventListener('wheel', (e) => {
+      for (const fn of pointerHandlers.wheel) fn(e.deltaY);
+    }, { passive: true });
   }
 
   // Unified Login (TTMinis.game.login on TikTok; guest session / ?name= param in browser)
@@ -496,6 +499,7 @@ export function createPlatform() {
     onPointerDown(fn) { pointerHandlers.down.push(fn); },
     onPointerMove(fn) { pointerHandlers.move.push(fn); },
     onPointerUp(fn) { pointerHandlers.up.push(fn); },
+    onWheel(fn) { pointerHandlers.wheel.push(fn); },
     onShow(fn) { lifecycleHandlers.show.push(fn); },
     onHide(fn) { lifecycleHandlers.hide.push(fn); },
     isKeyDown(code) { return keysDown.has(code); },

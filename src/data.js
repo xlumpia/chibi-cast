@@ -40,7 +40,7 @@ export const ISLANDS = [
     id: 'rawa',
     name: 'Pulau Rawa Kristal',
     shortName: 'Rawa Kristal',
-    room: 'rawa-1',
+    room: 'dermaga-1',
     ticketPrice: 3000,
     accent: '#2dd4bf',
     waterBands: ['rgba(13, 148, 136, 0.76)', '#0f766e', '#115e59', '#134e4a', '#042f2e'],
@@ -50,14 +50,15 @@ export const ISLANDS = [
 ];
 
 export const CHARACTER_SKINS = [
-  { id: 'boy',         name: 'Pemancing Putra',   sub: 'Topi Jerami Biru',       price: 0,    accent: '#38bdf8', bg: '#0c4a6e', starter: true },
-  { id: 'girl',        name: 'Pemancing Putri',   sub: 'Pita Bunga Coral',       price: 0,    accent: '#fb7185', bg: '#881337', starter: true },
-  { id: 'sakura_girl', name: 'Putri Sakura',      sub: 'Gaun Sakura & Pita Pink',price: 2200, accent: '#f472b6', bg: '#831843', starter: false },
-  { id: 'pirate',      name: 'Kapten Bajak Laut', sub: 'Topi Tricorn & Mantel',  price: 2200, accent: '#f97316', bg: '#7c2d12', starter: false },
-  { id: 'dino_pink',   name: 'Dino Pink Putri',   sub: 'Hoodie Dino Pink Mint',  price: 3800, accent: '#ec4899', bg: '#831843', starter: false },
-  { id: 'dino',        name: 'Kostum Dino Chibi', sub: 'Hoodie Dinosaurus Hijau',price: 3800, accent: '#4ade80', bg: '#14532d', starter: false },
-  { id: 'queen',       name: 'Putri Samudra',     sub: 'Rambut Pirang & Topi Mutiara', price: 4800, accent: '#38bdf8', bg: '#1e3a8a', starter: false },
-  { id: 'sultan',      name: 'Sultan Dermaga',    sub: 'Mahkota & Jubah Emas',   price: 5500, accent: '#fbbf24', bg: '#78350f', starter: false },
+  { id: 'boy',          name: 'Pemancing Putra',   sub: 'Topi Jerami Biru',             price: 0,    accent: '#38bdf8', bg: '#0c4a6e', starter: true },
+  { id: 'girl',         name: 'Pemancing Putri',   sub: 'Pita Bunga Coral',             price: 0,    accent: '#fb7185', bg: '#881337', starter: true },
+  { id: 'sakura_girl',  name: 'Putri Sakura',      sub: 'Gaun Sakura & Pita Pink',      price: 2200, accent: '#f472b6', bg: '#831843', starter: false },
+  { id: 'pirate',       name: 'Kapten Bajak Laut', sub: 'Topi Tricorn & Mantel',        price: 2200, accent: '#f97316', bg: '#7c2d12', starter: false },
+  { id: 'dino_pink',    name: 'Dino Pink Putri',   sub: 'Hoodie Dino Pink Mint',        price: 3800, accent: '#ec4899', bg: '#831843', starter: false },
+  { id: 'dino',         name: 'Kostum Dino Chibi', sub: 'Hoodie Dinosaurus Hijau',      price: 3800, accent: '#4ade80', bg: '#14532d', starter: false },
+  { id: 'queen',        name: 'Putri Samudra',     sub: 'Rambut Pirang & Topi Mutiara', price: 4800, accent: '#38bdf8', bg: '#1e3a8a', starter: false },
+  { id: 'mermaid_girl', name: 'Putri Laut',        sub: 'Mahkota Emas & Gaun Duyung',   price: 5500, accent: '#2dd4bf', bg: '#134e4a', starter: false },
+  { id: 'sultan',       name: 'Sultan Dermaga',    sub: 'Mahkota & Jubah Emas',         price: 5500, accent: '#fbbf24', bg: '#78350f', starter: false },
 ];
 
 export const PETS = [

@@ -2425,7 +2425,7 @@ export function createGameEngine(platform) {
     const rowH = 74;
     // Favorited fish are ALWAYS pinned at the VERY TOP so players can grab & show them off without scrolling!
     const items = store.getSortedBucket();
-    modalMaxScroll = Math.max(0, items.length * (rowH + 8) - listH);
+    modalMaxScroll = Math.max(0, items.length * (rowH + 8) - listH + 24);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
     if (items.length === 0) {
@@ -2604,7 +2604,7 @@ export function createGameEngine(platform) {
       }
 
       const rowH = 82;
-      modalMaxScroll = Math.max(0, RODS.length * (rowH + 10) - listH);
+      modalMaxScroll = Math.max(0, RODS.length * (rowH + 10) - listH + 24);
       modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
       ctx.save();
@@ -2636,7 +2636,8 @@ export function createGameEngine(platform) {
         ctx.font = `bold 10px ${FONT_FAMILY}`;
         ctx.fillText(`Luck x${rod.luck}  •  Speed x${rod.biteSpeed}`, mx + 78, ry + 60);
 
-        if (ry >= listTop - 12 && ry + rowH <= listTop + listH + 12) {
+        const btnY = ry + 22;
+        if (btnY >= listTop - 6 && btnY + 36 <= listTop + listH + 6) {
           let label = `${formatNum(rod.price)} K`;
           let fill = canAfford && atShop ? '#16a34a' : '#475569';
           let highlight = canAfford && atShop ? '#4ade80' : '#64748b';
@@ -2673,7 +2674,7 @@ export function createGameEngine(platform) {
     // --- TAB 2: CHARACTER SKINS ---
     if (shopTab === 'skins') {
       const rowH = 84;
-      modalMaxScroll = Math.max(0, CHARACTER_SKINS.length * (rowH + 10) - listH);
+      modalMaxScroll = Math.max(0, CHARACTER_SKINS.length * (rowH + 10) - listH + 28);
       modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
       ctx.save();
@@ -2701,16 +2702,17 @@ export function createGameEngine(platform) {
         ctx.fillText(skin.name, mx + 82, ry + 26);
         ctx.fillStyle = '#cbd5e1';
         ctx.font = `10px ${FONT_FAMILY}`;
-        ctx.fillText(skin.sub, mx + 82, ry + 46);
+        ctx.fillText(skin.sub.length > 26 ? skin.sub.slice(0, 25) + '…' : skin.sub, mx + 82, ry + 46);
         ctx.fillStyle = owned ? '#4ade80' : '#fde047';
         ctx.font = `bold 10px ${FONT_FAMILY}`;
         ctx.fillText(owned ? 'Sudah dimiliki' : `Harga: ${formatNum(skin.price)} Koin`, mx + 82, ry + 64);
 
-        if (ry >= listTop - 12 && ry + rowH <= listTop + listH + 12) {
+        const btnY = ry + 24;
+        if (btnY >= listTop - 6 && btnY + 36 <= listTop + listH + 6) {
           const label = equipped ? 'DIPAKAI' : owned ? 'PAKAI' : `${formatNum(skin.price)} K`;
           const fill = equipped ? '#0284c7' : owned ? '#2563eb' : canAfford ? '#16a34a' : '#475569';
           const highlight = equipped ? '#38bdf8' : owned ? '#60a5fa' : canAfford ? '#4ade80' : '#64748b';
-          drawPixelButton(`skin_${skin.id}`, mx + mw - 98, ry + 24, 78, 36, label, {
+          drawPixelButton(`skin_${skin.id}`, mx + mw - 98, btnY, 78, 36, label, {
             fill, highlight, fontSize: 10,
             onClick: () => {
               const res = store.buyOrEquipSkin(skin.id);
@@ -2730,6 +2732,14 @@ export function createGameEngine(platform) {
         }
       });
       ctx.restore();
+      if (modalMaxScroll > 0) {
+        const thumbH = Math.max(28, Math.round((listH / (listH + modalMaxScroll)) * listH));
+        const thumbY = listTop + Math.round((modalScroll / modalMaxScroll) * (listH - thumbH));
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.fillRect(mx + mw - 6, listTop, 3, listH);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(mx + mw - 6, thumbY, 3, thumbH);
+      }
       return;
     }
 
@@ -2737,7 +2747,7 @@ export function createGameEngine(platform) {
     if (shopTab === 'pets') {
       const petRowH = 74;
       const bobRowH = 68;
-      const totalH = 26 + PETS.length * (petRowH + 8) + 32 + BOBBERS.length * (bobRowH + 8);
+      const totalH = 26 + PETS.length * (petRowH + 8) + 32 + BOBBERS.length * (bobRowH + 8) + 28;
       modalMaxScroll = Math.max(0, totalH - listH);
       modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
@@ -2828,7 +2838,8 @@ export function createGameEngine(platform) {
         ctx.font = `10px ${FONT_FAMILY}`;
         ctx.fillText(bob.desc.length > 29 ? bob.desc.slice(0, 28) + '…' : bob.desc, mx + 74, ry + 42);
 
-        if (ry >= listTop - 10 && ry + bobRowH <= listTop + listH + 10) {
+        const btnY = ry + 17;
+        if (btnY >= listTop - 6 && btnY + 34 <= listTop + listH + 6) {
           const label = equipped ? 'DIPAKAI' : owned ? 'PAKAI' : `${formatNum(bob.price)} K`;
           const fill = equipped ? '#0284c7' : owned ? '#2563eb' : canAfford ? '#16a34a' : '#475569';
           const highlight = equipped ? '#38bdf8' : owned ? '#60a5fa' : canAfford ? '#4ade80' : '#64748b';
@@ -2853,7 +2864,7 @@ export function createGameEngine(platform) {
     }
 
     // --- TAB 4: ISLAND TICKETS & ROOM LUCK PARTY ---
-    const totalEventH = 26 + ISLANDS.length * 108 + 150;
+    const totalEventH = 26 + ISLANDS.length * 108 + 170;
     modalMaxScroll = Math.max(0, totalEventH - listH);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
@@ -2911,7 +2922,8 @@ export function createGameEngine(platform) {
               fishing.hooked = null;
               player.x = WORLD.defaultPlayerX;
               localPetX = WORLD.defaultPlayerX - 44;
-              net.switchRoom(isl.room);
+              // Stay in the SAME unified server room so all online players & chat remain connected!
+              net.notifyCosmeticsChanged();
               activeModal = null;
               player.happyTimer = 1.6;
               platform.sfx.playCatch(true);
@@ -2938,7 +2950,7 @@ export function createGameEngine(platform) {
       ctx.fillStyle = '#f3e8ff';
       ctx.font = `10px ${FONT_FAMILY}`;
       ctx.fillText('Gandakan 2x peluang Epik, Legenda, Mitos', mx + 22, ey + 42);
-      ctx.fillText('& SECRET untuk SEMUA player di pulau (3 mnt)!', mx + 22, ey + 57);
+      ctx.fillText('& SECRET untuk SEMUA player di server (3 mnt)!', mx + 22, ey + 57);
 
       ctx.fillStyle = party.active ? '#4ade80' : '#fbbf24';
       ctx.font = `bold 10px ${FONT_FAMILY}`;
@@ -2950,9 +2962,10 @@ export function createGameEngine(platform) {
         ey + 78
       );
 
-      if (ey >= listTop - 10 && ey + partyH <= listTop + listH + 10) {
+      const partyBtnY = ey + 90;
+      if (partyBtnY >= listTop - 6 && partyBtnY + 30 <= listTop + listH + 6) {
         const canParty = store.state.coins >= PARTY_EVENT.cost;
-        drawPixelButton('start_party_btn', mx + 22, ey + 90, mw - 44, 30, `★ TRAKTIR ROOM (${formatNum(PARTY_EVENT.cost)} KOIN)`, {
+        drawPixelButton('start_party_btn', mx + 22, partyBtnY, mw - 44, 30, `★ TRAKTIR ROOM (${formatNum(PARTY_EVENT.cost)} KOIN)`, {
           fill: canParty ? '#d97706' : '#475569',
           highlight: canParty ? '#fde047' : '#64748b',
           fontSize: 11,
@@ -3336,11 +3349,11 @@ export function createGameEngine(platform) {
       },
     });
 
-    // Owned skins grid (1 row for <=4 skins, 2 compact rows for 5-8 skins!)
+    // Owned skins grid (1 row for <=4 skins, 2 compact rows for up to 10 skins!)
     const ownedList = CHARACTER_SKINS.filter((s) => store.state.ownedSkins.includes(s.id));
-    const cols = Math.min(4, Math.max(2, ownedList.length));
+    const cols = ownedList.length > 8 ? 5 : Math.min(4, Math.max(2, ownedList.length));
     const rowsCount = Math.ceil(ownedList.length / cols);
-    const sGap = 6;
+    const sGap = 5;
     const sCardW = Math.floor((mw - 28 - sGap * (cols - 1)) / cols);
     const sCardH = rowsCount > 1 ? 74 : 114;
     const sY = contentY + 28;
@@ -3353,13 +3366,13 @@ export function createGameEngine(platform) {
       const cy = sY + row * (sCardH + sGap);
       const isSel = store.state.characterId === ch.id;
       drawPixelBox(cx, cy, sCardW, sCardH, isSel ? ch.bg : '#1e293b', isSel ? ch.accent : '#334155');
-      const sprSize = rowsCount > 1 ? Math.min(54, sCardW - 4) : Math.min(72, sCardW - 2);
+      const sprSize = rowsCount > 1 ? Math.min(52, sCardW - 2) : Math.min(72, sCardW - 2);
       sprites.drawPlayer(ctx, isSel ? PLAYER_FRAMES.HAPPY : previewFrame, cx + sCardW / 2, cy + (rowsCount > 1 ? 56 : 84), sprSize, false, ch.id);
       ctx.textAlign = 'center';
       ctx.fillStyle = isSel ? '#fef08a' : '#e2e8f0';
       ctx.font = `bold 8px ${FONT_FAMILY}`;
       const shortN = ch.name.split(' ').pop();
-      ctx.fillText(shortN, cx + sCardW / 2, cy + sCardH - 10);
+      ctx.fillText(shortN.slice(0, 7), cx + sCardW / 2, cy + sCardH - 10);
       registerButton(`prof_skin_${ch.id}`, cx, cy, sCardW, sCardH, () => {
         if (store.state.characterId === ch.id) return;
         store.setCharacter(ch.id);
@@ -3500,6 +3513,11 @@ export function createGameEngine(platform) {
       wasDragging = true;
       modalScroll = clamp(dragStartScroll - dy, 0, modalMaxScroll);
     }
+  });
+
+  platform.onWheel?.((deltaY) => {
+    if (!activeModal || modalMaxScroll <= 0) return;
+    modalScroll = clamp(modalScroll + deltaY * 0.45, 0, modalMaxScroll);
   });
 
   platform.onPointerUp((x, y) => {

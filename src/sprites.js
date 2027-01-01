@@ -119,6 +119,7 @@ const SKIN_SHEET_MAP = {
   dino_pink: 'playerDinoPink',
   dino: 'playerDino',
   queen: 'playerQueen',
+  mermaid_girl: 'playerMermaid',
   sultan: 'playerSultan',
 };
 
@@ -165,6 +166,7 @@ export function createSpriteBank(platform) {
     playerDinoPink:   { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerDino:       { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerQueen:      { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerMermaid:    { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerSultan:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     pets:         { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
     npcs:         { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
@@ -200,6 +202,7 @@ export function createSpriteBank(platform) {
   loadSheet('playerDinoPink',   './assets/player_dino_pink_sheet.png');
   loadSheet('playerDino',       './assets/player_dino_sheet.png');
   loadSheet('playerQueen',      './assets/player_queen_sheet.png');
+  loadSheet('playerMermaid',    './assets/player_mermaid_sheet.png');
   loadSheet('playerSultan',     './assets/player_sultan_sheet.png');
   loadSheet('pets',         './assets/pets_sheet.png');
   loadSheet('npcs',         './assets/npcs_sheet.png');
