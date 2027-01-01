@@ -114,6 +114,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       const startX = peerData.x ?? 860;
       remotePlayers.set(peerData.playerId, {
         playerId: peerData.playerId,
+        islandId: peerData.islandId === 'rawa' ? 'rawa' : 'chibi',
         name: peerData.name || 'Pemancing',
         characterId: charId,
         rodId: peerData.rodId || 'bamboo',
@@ -140,6 +141,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       });
     } else {
       prev.name = peerData.name || prev.name;
+      if (peerData.islandId === 'chibi' || peerData.islandId === 'rawa') prev.islandId = peerData.islandId;
       if (VALID_SKIN_IDS.has(peerData.characterId)) prev.characterId = peerData.characterId;
       if (peerData.rodId) prev.rodId = peerData.rodId;
       if ('petId' in peerData) prev.petId = peerData.petId || null;
@@ -264,6 +266,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       mySocket.send(JSON.stringify({
         type: 'join',
         playerId: localPlayerId,
+        islandId: store.state.currentIslandId || 'chibi',
         name: localPlayerName,
         characterId: store.state.characterId,
         rodId: rod.id,
@@ -321,6 +324,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         data: {
           playerId: localPlayerId,
           room: currentRoom,
+          islandId: store.state.currentIslandId || 'chibi',
           name: localPlayerName,
           characterId: store.state.characterId,
           rodId: store.getEquippedRod().id,
@@ -481,6 +485,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     const heldFish = getSerializedHeldFish();
     const payload = {
       type: 'state',
+      islandId: store.state.currentIslandId || 'chibi',
       x: Math.round(localState.x),
       facing: localState.facing,
       isWalking: Boolean(localState.isWalking),
@@ -494,7 +499,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       heldFish,
     };
     const heldKey = heldFish ? `${heldFish.speciesId}:${heldFish.kg}` : 'none';
-    const key = `${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.petId || ''}|${payload.bobberId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
+    const key = `${payload.islandId}|${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.petId || ''}|${payload.bobberId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
     if (key === lastSentKey && now - lastSendTs < 3000) return;
 
     lastSentKey = key;

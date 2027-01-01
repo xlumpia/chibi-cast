@@ -1569,9 +1569,10 @@ export function createGameEngine(platform) {
       }
     }
 
-    // 5b. LIVE ONLINE MULTIPLAYER PLAYERS (Real-time WebSocket peers walking & fishing with you!)
+    // 5b. LIVE ONLINE MULTIPLAYER PLAYERS (Same-island players only! Online count & Room Chat remain 1 unified server!)
     const remotePlayers = net.getRemotePlayers();
     for (const rp of remotePlayers) {
+      if ((rp.islandId || 'chibi') !== island.id) continue;
       const rx = Math.round(rp.displayX - camX);
       if (rx < -90 || rx > width + 90) continue;
 

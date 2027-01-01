@@ -211,7 +211,7 @@ export function createSpriteBank(platform) {
   loadSheet('playerSultan',     './assets/player_sultan_sheet.png?v=4');
   loadSheet('pets',             './assets/pets_sheet.png');
   loadSheet('npcs',             './assets/npcs_sheet.png');
-  loadSheet('npcsRawa',         './assets/npcs_rawa_sheet.png?v=4');
+  loadSheet('npcsRawa',         './assets/npcs_rawa_sheet.png?v=5');
   loadSheet('buildings',        './assets/buildings_sheet.png');
   loadSheet('fish',             './assets/fish_sheet.png');
   loadSheet('fishExtra',        './assets/fish_extra_sheet.png');

@@ -19,6 +19,7 @@ create index if not exists idx_leaderboard_points
 create table if not exists public.room_peers (
   player_id text primary key,
   room text not null default 'dermaga-1',
+  island_id text not null default 'chibi',
   name text not null,
   character_id text not null default 'boy',
   rod_id text not null default 'bamboo',

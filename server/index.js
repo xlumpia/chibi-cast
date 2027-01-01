@@ -73,6 +73,7 @@ function getSortedLeaderboard(limit = 30) {
     .slice(0, limit);
 }
 
+const VALID_ISLANDS = new Set(['chibi', 'rawa']);
 const VALID_SKINS = new Set(['boy', 'girl', 'sakura_girl', 'pirate', 'dino_pink', 'dino', 'queen', 'mermaid_girl', 'sultan']);
 const VALID_PETS = new Set(['cat', 'duck', 'crab', 'dragon']);
 const VALID_BOBBERS = new Set(['classic', 'duck', 'sakura', 'star', 'rainbow']);
@@ -347,6 +348,7 @@ attachWebSocketServer(server, '/ws', (client, req) => {
       playerId = String(msg.playerId || `p_${Math.random().toString(36).slice(2, 8)}`).slice(0, 32);
       const state = {
         playerId,
+        islandId: VALID_ISLANDS.has(msg.islandId) ? msg.islandId : 'chibi',
         name: String(msg.name || 'Pemancing').slice(0, 18),
         characterId: VALID_SKINS.has(msg.characterId) ? msg.characterId : 'boy',
         rodId: String(msg.rodId || 'bamboo').slice(0, 16),
@@ -401,6 +403,7 @@ attachWebSocketServer(server, '/ws', (client, req) => {
       if (Number.isFinite(msg.x)) s.x = Math.round(msg.x);
       if (msg.facing === 1 || msg.facing === -1) s.facing = msg.facing;
       s.isWalking = Boolean(msg.isWalking);
+      if (VALID_ISLANDS.has(msg.islandId)) s.islandId = msg.islandId;
       if (VALID_SKINS.has(msg.characterId)) s.characterId = msg.characterId;
       if (msg.rodId) s.rodId = String(msg.rodId).slice(0, 16);
       if ('petId' in msg) s.petId = VALID_PETS.has(msg.petId) ? msg.petId : null;
