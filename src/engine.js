@@ -1716,9 +1716,39 @@ export function createGameEngine(platform) {
       ctx.fillStyle = '#86efac';
       ctx.fillRect(Math.round(zoneX), barY + 8, Math.round(zoneW), 4);
 
-      // REAL PNG Fish swimming inside skill-check track!
-      const fx = barX + shakeX + fishing.fishPos * barW;
-      sprites.drawFish(ctx, fishing.hooked.species, fx, barY + 23, 42, 30, false, fishing.fishVel < -0.02);
+      // Mystery pitch-black pixel fish shadow inside skill-check track (hides identity until caught!)
+      const fx = Math.round(barX + shakeX + fishing.fishPos * barW);
+      const fy = barY + 23;
+      const facingLeft = fishing.fishVel < -0.02;
+      ctx.save();
+      ctx.translate(fx, fy);
+      if (facingLeft) ctx.scale(-1, 1);
+
+      // Subtle rim outline so the black fish stays clearly visible over the dark track
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.fillRect(-16, -5, 7, 10);
+      ctx.fillRect(-10, -9, 19, 18);
+      ctx.fillRect(9, -6, 6, 12);
+      ctx.fillRect(-5, -12, 9, 4);
+
+      // Pure black mystery fish body & tail
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(-15, -4, 6, 8);
+      ctx.fillRect(-17, -7, 4, 5);
+      ctx.fillRect(-17, 2, 4, 5);
+      ctx.fillRect(-9, -8, 17, 16);
+      ctx.fillRect(8, -5, 6, 10);
+      ctx.fillRect(14, -2, 3, 4);
+      ctx.fillRect(-4, -11, 7, 3);
+      ctx.fillRect(-3, 8, 6, 3);
+      ctx.restore();
+
+      // Tiny upright '?' hint in the center of the black mystery shadow
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', fx, fy + 1);
 
       const progY = barY + 48;
       drawPixelBox(barX + shakeX, progY, barW, 16, '#1e293b', '#475569');
