@@ -121,6 +121,8 @@ const SKIN_SHEET_MAP = {
   queen: 'playerQueen',
   mermaid_girl: 'playerMermaid',
   sultan: 'playerSultan',
+  miko_girl: 'playerMiko',
+  samurai: 'playerSamurai',
 };
 
 const NPC_CELLS = {
@@ -196,6 +198,8 @@ export function createSpriteBank(platform) {
     playerQueen:      { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerMermaid:    { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     playerSultan:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerMiko:       { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
+    playerSamurai:    { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 96 },
     pets:            { img: null, ready: false, cols: 4, rows: 1, cellW: 64, cellH: 64 },
     npcs:            { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
     npcsRawa:        { img: null, ready: false, cols: 2, rows: 2, cellW: 96, cellH: 96 },
@@ -242,6 +246,8 @@ export function createSpriteBank(platform) {
   loadSheet('playerQueen',      './assets/player_queen_sheet.png?v=4');
   loadSheet('playerMermaid',    './assets/player_mermaid_sheet.png?v=7');
   loadSheet('playerSultan',     './assets/player_sultan_sheet.png?v=4');
+  loadSheet('playerMiko',       './assets/player_miko_sheet.png?v=11');
+  loadSheet('playerSamurai',    './assets/player_samurai_sheet.png?v=11');
   loadSheet('pets',             './assets/pets_sheet.png');
   loadSheet('npcs',             './assets/npcs_sheet.png');
   loadSheet('npcsRawa',         './assets/npcs_rawa_sheet.png?v=5');

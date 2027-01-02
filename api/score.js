@@ -23,7 +23,7 @@ export async function POST(request) {
     const existing = await sbRequest(`leaderboard?player_id=eq.${encodeURIComponent(playerId)}&select=points,total_caught`);
     const prev = Array.isArray(existing) && existing[0] ? existing[0] : null;
 
-    const validSkins = new Set(['boy', 'girl', 'sakura_girl', 'pirate', 'dino_pink', 'dino', 'queen', 'mermaid_girl', 'sultan']);
+    const validSkins = new Set(['boy', 'girl', 'sakura_girl', 'pirate', 'dino_pink', 'dino', 'queen', 'mermaid_girl', 'sultan', 'miko_girl', 'samurai']);
     const row = {
       player_id: playerId,
       name: String(body.name || 'Pemancing').slice(0, 18),

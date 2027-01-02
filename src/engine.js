@@ -1699,11 +1699,12 @@ export function createGameEngine(platform) {
       ctx.fillText('◀ TOKO | DERMAGA ▶', signX, pierY - 60);
     }
 
-    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier on Chibi/Rawa vs Red Temple Bridge on Sakura!)
+    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier on Chibi/Rawa vs Full-Width Red Temple Bridge on Sakura!)
     const pierDrawX = WORLD.pierStartX - camX;
     const pierDrawW = WORLD.pierEndX - WORLD.pierStartX + 12;
     const pierDrawH = isSakura ? 190 : 168;
     const pierTopY = isSakura ? (pierY - 66) : (pierY - 94);
+    const shadeW = isSakura ? Math.max(pierDrawW, width - pierDrawX + 40) : Math.round(pierDrawW - 8);
 
     // Deep realistic cast shadow directly beneath the pier/bridge on the water
     const pierShade = ctx.createLinearGradient(0, pierY + 18, 0, pierY + 92);
@@ -1711,34 +1712,44 @@ export function createGameEngine(platform) {
     pierShade.addColorStop(0.55, 'rgba(4, 15, 34, 0.22)');
     pierShade.addColorStop(1, 'rgba(4, 15, 34, 0)');
     ctx.fillStyle = pierShade;
-    ctx.fillRect(Math.round(pierDrawX + 4), pierY + 18, Math.round(pierDrawW - 8), 74);
+    ctx.fillRect(Math.round(pierDrawX + 4), pierY + 18, Math.round(shadeW), 74);
 
-    // REAL PNG Wooden Rowboat gently bobbing beside the deck + clickable Island Travel Hotspot!
+    // REAL PNG Deck (drawn BEFORE the foreground boat so the boat is never hidden behind the bridge!)
+    let drewPier = false;
+    if (isSakura) {
+      // Tile seamlessly all the way past the right screen edge so the Sakura bridge NEVER looks cut off!
+      const segW = 592;
+      const d1 = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, segW, pierDrawH, island.id);
+      const d2 = sprites.drawPierDeck(ctx, pierDrawX + segW - 2, pierTopY, segW, pierDrawH, island.id);
+      drewPier = d1 || d2;
+    } else {
+      drewPier = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, pierDrawW, pierDrawH, island.id);
+    }
+    if (!drewPier) {
+      drawPixelBox(pierDrawX, pierY, isSakura ? Math.max(pierDrawW, width - pierDrawX + 40) : pierDrawW, 30, '#92400e', '#451a03', '#b45309');
+    }
+
+    // REAL PNG Wooden Rowboat gently bobbing IN FRONT OF the deck/bridge + clickable Island Travel Hotspot!
     const boatX = Math.round(WORLD.pierStartX + 172 - camX);
     const boatBob = Math.round(Math.sin(time * 2.1) * 3.5);
-    worldHotspots.boat = { x: boatX - 58, y: pierY + 28 + boatBob, w: 116, h: 92 };
-    drawSoftShadow(boatX, pierY + 108 + boatBob, 48, 9, 0.9, 0.6);
-    const drewBoat = sprites.drawDockProp(ctx, 'boat', boatX, pierY + 116 + boatBob, 118);
+    const boatFootY = (isSakura ? (pierY + 132) : (pierY + 116)) + boatBob;
+    worldHotspots.boat = { x: boatX - 58, y: boatFootY - 88, w: 116, h: 98 };
+    drawSoftShadow(boatX, boatFootY - 8, 48, 9, 0.9, 0.6);
+    const drewBoat = sprites.drawDockProp(ctx, 'boat', boatX, boatFootY, 118);
     if (!drewBoat) {
-      drawDockedBoat(WORLD.pierStartX + 172, pierY + 52);
+      drawDockedBoat(WORLD.pierStartX + 172, boatFootY - 64);
     } else {
       ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
-      ctx.fillRect(boatX - 44, pierY + 106 + boatBob, 88, 3);
+      ctx.fillRect(boatX - 44, boatFootY - 10, 88, 3);
     }
     if (boatX > -60 && boatX < width + 60) {
       const tagTxt = '⛵ PINDAH PULAU';
-      drawPixelBox(boatX - 54, pierY + 116 + boatBob, 108, 17, 'rgba(15, 23, 42, 0.86)', isSakura ? '#f472b6' : '#2dd4bf');
+      drawPixelBox(boatX - 54, boatFootY, 108, 17, 'rgba(15, 23, 42, 0.86)', isSakura ? '#f472b6' : '#2dd4bf');
       ctx.font = `bold 9px ${FONT_FAMILY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = isSakura ? '#fbcfe8' : '#5eead4';
-      ctx.fillText(tagTxt, boatX, pierY + 125 + boatBob);
-    }
-
-    // REAL PNG Deck (wooden pier on Chibi/Rawa | ornate vermilion Japanese temple bridge on Sakura!)
-    const drewPier = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, pierDrawW, pierDrawH, island.id);
-    if (!drewPier) {
-      drawPixelBox(pierDrawX, pierY, pierDrawW, 30, '#92400e', '#451a03', '#b45309');
+      ctx.fillText(tagTxt, boatX, boatFootY + 9);
     }
 
     // Deck Props (Stone Lanterns on Sakura Bridge vs Bait Barrel on Beach/Rawa + Rawa Crystals!)
@@ -3839,9 +3850,9 @@ export function createGameEngine(platform) {
       },
     });
 
-    // Owned skins grid (1 row for <=4 skins, 2 compact rows for up to 10 skins!)
+    // Owned skins grid (1 row for <=4 skins, 2 compact rows for up to 12 skins!)
     const ownedList = CHARACTER_SKINS.filter((s) => store.state.ownedSkins.includes(s.id));
-    const cols = ownedList.length > 8 ? 5 : Math.min(4, Math.max(2, ownedList.length));
+    const cols = ownedList.length > 10 ? 6 : ownedList.length > 8 ? 5 : Math.min(4, Math.max(2, ownedList.length));
     const rowsCount = Math.ceil(ownedList.length / cols);
     const sGap = 5;
     const sCardW = Math.floor((mw - 28 - sGap * (cols - 1)) / cols);

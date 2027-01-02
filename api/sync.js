@@ -7,7 +7,7 @@
 import { jsonResponse, optionsResponse, isSupabaseConfigured, sbRequest, readBodyJson } from './_supabase.js';
 
 const VALID_ISLANDS = new Set(['chibi', 'rawa', 'sakura']);
-const VALID_SKINS = new Set(['boy', 'girl', 'sakura_girl', 'pirate', 'dino_pink', 'dino', 'queen', 'mermaid_girl', 'sultan']);
+const VALID_SKINS = new Set(['boy', 'girl', 'sakura_girl', 'pirate', 'dino_pink', 'dino', 'queen', 'mermaid_girl', 'sultan', 'miko_girl', 'samurai']);
 const VALID_PETS = new Set(['cat', 'duck', 'crab', 'dragon']);
 const VALID_BOBBERS = new Set(['classic', 'duck', 'sakura', 'star', 'rainbow']);
 

@@ -70,6 +70,8 @@ export const CHARACTER_SKINS = [
   { id: 'queen',        name: 'Putri Samudra',     sub: 'Rambut Pirang & Topi Mutiara', price: 4800, accent: '#38bdf8', bg: '#1e3a8a', starter: false },
   { id: 'mermaid_girl', name: 'Putri Laut',        sub: 'Mahkota Emas & Gaun Duyung',   price: 5500, accent: '#2dd4bf', bg: '#134e4a', starter: false },
   { id: 'sultan',       name: 'Sultan Dermaga',    sub: 'Mahkota & Jubah Emas',         price: 5500, accent: '#fbbf24', bg: '#78350f', starter: false },
+  { id: 'miko_girl',    name: 'Gadis Kuil Miko',   sub: 'Kimono Kuil & Bunga Sakura',   price: 6200, accent: '#fb7185', bg: '#881337', starter: false },
+  { id: 'samurai',      name: 'Samurai Sakura',    sub: 'Zirah Merah & Bulan Emas',     price: 6500, accent: '#ef4444', bg: '#7f1d1d', starter: false },
 ];
 
 export const PETS = [
