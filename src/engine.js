@@ -49,12 +49,14 @@ export function createGameEngine(platform) {
   // Runtime scene state
   let time = 0;
   let lastTs = 0;
-  let activeModal = store.state.characterChosen ? null : 'charSelect'; // null | 'charSelect' | 'profile' | 'bucket' | 'shop' | 'collection' | 'leaderboard' | 'catch'
+  let activeModal = store.state.characterChosen ? null : 'charSelect'; // null | 'charSelect' | 'profile' | 'playerInfo' | 'bucket' | 'shop' | 'collection' | 'leaderboard'
   let pendingCharId = store.state.characterId || 'boy';
   let pendingName = '';
-  let leaderboardTab = 'friends';
+  let leaderboardTab = 'global';
   let shopTab = 'rods'; // 'rods' | 'skins' | 'pets' | 'event'
-  let collectionTab = store.state.currentIslandId || 'chibi'; // 'chibi' | 'rawa'
+  let collectionTab = store.state.currentIslandId || 'chibi'; // 'chibi' | 'rawa' | 'sakura'
+  let inspectedPlayer = null;
+  let remotePlayerHotspots = [];
   let modalScroll = 0;
   let modalMaxScroll = 0;
   let chatPanelOpen = false;
@@ -439,6 +441,7 @@ export function createGameEngine(platform) {
     } else if (type === 'magic') {
       screenShake = Math.max(screenShake, 3.5);
     }
+    platform.sfx.playRodSplashFX?.(type);
 
     const pal = type === 'lightning'
       ? ['#ffffff', '#38bdf8', '#fde047', '#7dd3fc']
@@ -603,10 +606,13 @@ export function createGameEngine(platform) {
     if (rarity.order >= 6) {
       fishing.bossBurstTimer = rarity.order >= 7 ? 0.85 : 1.05;
       spawnBossFishBurst(fishing.bobberX, fishing.bobberY, rarity.id, false);
+      platform.sfx.playBossHook?.(rarity.order >= 7);
     } else if (rarity.order === 5) {
       screenShake = Math.max(screenShake, 4.5);
+      platform.sfx.playClick();
+    } else {
+      platform.sfx.playClick();
     }
-    platform.sfx.playClick();
     platform.vibrate(rarity.order >= 4 ? 'heavy' : 'medium');
   }
 
@@ -649,7 +655,11 @@ export function createGameEngine(platform) {
     }
     spawnCelebration(player.x, height * 0.44, rarity.color);
     addFloatText(width * 0.5, height * 0.40, `+${caught.points} POIN • MASUK TAS!`, '#fef08a');
-    platform.sfx.playCatch(rarity.order >= 3);
+    if (rarity.order >= 6) {
+      platform.sfx.playBossFinisher?.(rarity.order >= 7);
+    } else {
+      platform.sfx.playCatch(rarity.order >= 3);
+    }
     platform.vibrate('heavy');
   }
 
@@ -1131,6 +1141,7 @@ export function createGameEngine(platform) {
         if (fishing.bossBurstTimer <= 0) {
           fishing.bossBurstTimer = isSecret ? 0.90 : 1.15;
           spawnBossFishBurst(fishing.bobberX, fishing.bobberY, rarity.id, false);
+          platform.sfx.playBossPulse?.(isSecret);
           platform.vibrate('heavy');
         }
       }
@@ -2209,6 +2220,13 @@ export function createGameEngine(platform) {
       }
       drawSoftShadow(rx, pierY + 9, 22, 6, 1.0, 0.72);
       sprites.drawPlayer(ctx, rpFrame, rpDrawX, rpFootY + rpBob, rpSize, rp.facing < 0, rp.characterId);
+      remotePlayerHotspots.push({
+        x: rx - 28,
+        y: rpFootY - rpSize - 16,
+        w: 56,
+        h: rpSize + 20,
+        peer: rp,
+      });
 
       // Rod is HIDDEN when holding a fish OR when walking on the island; visible on the pier!
       const rpOnPier = rp.displayX >= WORLD.pierStartX + 14;
@@ -3661,6 +3679,7 @@ export function createGameEngine(platform) {
         if (activeModal === 'leaderboard') {
           net.syncScore();
           net.fetchLeaderboard();
+          net.fetchFriendsLeaderboard();
         }
       });
     });
@@ -4685,11 +4704,176 @@ export function createGameEngine(platform) {
     ctx.restore();
   }
 
+  function openPlayerInfoModal(rawProfile) {
+    if (!rawProfile || !rawProfile.id) return;
+    const myId = net.getStatus().playerId;
+    if (rawProfile.isMe || (myId && rawProfile.id === myId)) {
+      activeModal = 'profile';
+      modalScroll = 0;
+      return;
+    }
+    // Enrich with live peer & leaderboard data if available
+    const livePeer = net.getRemotePlayers().find((p) => p.playerId === rawProfile.id);
+    const lbMatch = (net.getLiveGlobalLeaderboard() || []).find((r) => r.id === rawProfile.id)
+      || (net.getLiveFriendsLeaderboard() || []).find((r) => r.id === rawProfile.id);
+
+    const rodId = livePeer?.rodId || rawProfile.rodId || lbMatch?.rodId || null;
+    const rodObj = RODS.find((r) => r.id === rodId);
+    inspectedPlayer = {
+      id: rawProfile.id,
+      name: livePeer?.name || rawProfile.rawName || rawProfile.name || lbMatch?.rawName || 'Pemancing',
+      characterId: livePeer?.characterId || rawProfile.characterId || lbMatch?.characterId || 'boy',
+      online: Boolean(livePeer || rawProfile.online || lbMatch?.online),
+      islandId: livePeer?.islandId || rawProfile.islandId || lbMatch?.islandId || null,
+      points: Number(rawProfile.points ?? lbMatch?.points ?? 0),
+      totalCaught: Number(rawProfile.totalCaught ?? lbMatch?.totalCaught ?? 0),
+      rod: rodObj ? rodObj.name : (rawProfile.rod || lbMatch?.rod || 'Pancing Bambu'),
+      rodId: rodId || 'bamboo',
+      rodSkinId: livePeer?.rodSkinId || rawProfile.rodSkinId || lbMatch?.rodSkinId || 'none',
+      petId: livePeer?.petId ?? rawProfile.petId ?? lbMatch?.petId ?? null,
+      bobberId: livePeer?.bobberId || rawProfile.bobberId || lbMatch?.bobberId || 'classic',
+    };
+    activeModal = 'playerInfo';
+    modalScroll = 0;
+  }
+
+  function drawPlayerInfoModal(width, height) {
+    if (!inspectedPlayer) {
+      activeModal = null;
+      return;
+    }
+    const p = inspectedPlayer;
+    const skin = CHARACTER_SKINS.find((s) => s.id === p.characterId) || CHARACTER_SKINS[0];
+    const isl = ISLANDS.find((i) => i.id === p.islandId);
+    const rodSkin = ROD_SKINS.find((rs) => rs.id === p.rodSkinId) || ROD_SKINS[0];
+    const pet = PETS.find((pt) => pt.id === p.petId);
+    const bobber = BOBBERS.find((b) => b.id === p.bobberId) || BOBBERS[0];
+    const isFriended = store.isFriend(p.id);
+
+    const { mx, my, mw, mh, contentY } = drawModalShell(width, height, 'INFO PEMANCING', skin.accent || '#38bdf8');
+
+    // Hero Showcase Banner (animated character sprite + pet + rod!)
+    const heroH = 128;
+    drawPixelBox(mx + 14, contentY, mw - 28, heroH, '#1e293b', skin.accent || '#38bdf8');
+    const previewFrame = (time % 3.2) > 2.85 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
+    const charX = mx + 68;
+    const charFootY = contentY + 112;
+    if (pet) {
+      sprites.drawPet(ctx, pet.id, charX - 38, charFootY - 4, 38, false);
+    }
+    sprites.drawPlayer(ctx, previewFrame, charX, charFootY, 82, false, p.characterId);
+    sprites.drawHeldRod(ctx, p.rodId || 'bamboo', charX + 14, charFootY - 26, 62, 1, 0.04, p.rodSkinId || 'none');
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold 15px ${FONT_FAMILY}`;
+    const dispName = p.name.length > 14 ? p.name.slice(0, 13) + '…' : p.name;
+    ctx.fillText(dispName, mx + 122, contentY + 26);
+
+    // Online / Offline pill
+    ctx.fillStyle = p.online ? '#4ade80' : '#94a3b8';
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    const locTxt = p.online ? `● ONLINE${isl ? ' • ' + isl.shortName : ''}` : '● OFFLINE';
+    ctx.fillText(locTxt, mx + 122, contentY + 48);
+
+    ctx.fillStyle = skin.accent || '#7dd3fc';
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.fillText(`Skin: ${skin.name}`, mx + 122, contentY + 70);
+
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 12px ${FONT_FAMILY}`;
+    ctx.fillText(`★ ${formatNum(p.points)} Poin`, mx + 122, contentY + 94);
+
+    if (isFriended) {
+      drawPixelBox(mx + 122, contentY + 105, 86, 16, '#14532d', '#4ade80');
+      ctx.fillStyle = '#86efac';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('★ TEMANMU', mx + 165, contentY + 113);
+    }
+
+    // Detail Stats Card
+    const cardY = contentY + heroH + 10;
+    const cardH = 152;
+    drawPixelBox(mx + 14, cardY, mw - 28, cardH, '#1e293b', '#334155');
+    const detailRows = [
+      ['Total Ikan', `${formatNum(p.totalCaught)} Ekor`, '#c084fc'],
+      ['Joran Aktif', p.rod, '#7dd3fc'],
+      ['Skin Joran', rodSkin.id === 'none' ? 'Asli' : rodSkin.name, rodSkin.accent],
+      ['Pet Pendamping', pet ? pet.name : 'Tidak dipakai', pet ? pet.accent : '#64748b'],
+      ['Pelampung', bobber.name, bobber.accent],
+      ['Lokasi', isl ? isl.name : 'Pulau Chibi', isl ? isl.accent : '#38bdf8'],
+    ];
+    detailRows.forEach(([k, v, col], idx) => {
+      const ry = cardY + 20 + idx * 22;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText(k, mx + 26, ry);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = col;
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText(v, mx + mw - 26, ry);
+    });
+
+    // Add Friend / Remove Friend + Close buttons
+    const btnY = cardY + cardH + 14;
+    const btnW = mw - 28;
+    drawPixelButton(
+      'info_toggle_friend',
+      mx + 14,
+      btnY,
+      btnW,
+      40,
+      isFriended ? '✕ HAPUS DARI TEMAN' : '+ TAMBAH TEMAN',
+      {
+        fill: isFriended ? '#991b1b' : '#16a34a',
+        highlight: isFriended ? '#f87171' : '#4ade80',
+        fontSize: 13,
+        onClick: () => {
+          const res = store.toggleFriend({
+            id: p.id,
+            name: p.name,
+            characterId: p.characterId,
+          });
+          if (res.ok) {
+            net.fetchFriendsLeaderboard();
+            platform.sfx.playCoin();
+            addFloatText(
+              width / 2,
+              height * 0.28,
+              res.added ? `★ ${p.name} DITAMBAHKAN KE TEMAN!` : `${p.name} DIHAPUS DARI TEMAN`,
+              res.added ? '#4ade80' : '#fb7185'
+            );
+          } else if (res.reason === 'limit') {
+            platform.sfx.playFail();
+            addFloatText(width / 2, height * 0.28, 'Maksimal 35 teman!', '#fb7185');
+          }
+        },
+      }
+    );
+
+    drawPixelButton('info_back_lb', mx + 14, btnY + 48, btnW, 34, 'BUKA LEADERBOARD TEMAN', {
+      fill: '#2563eb',
+      highlight: '#60a5fa',
+      fontSize: 11,
+      onClick: () => {
+        platform.sfx.playClick();
+        leaderboardTab = 'friends';
+        activeModal = 'leaderboard';
+        modalScroll = 0;
+        net.fetchFriendsLeaderboard();
+      },
+    });
+  }
+
   function drawLeaderboardModal(width, height) {
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, 'PAPAN LEADERBOARD', '#fbbf24');
 
     const tabW = Math.floor((mw - 32) / 2);
-    drawPixelButton('lb_friends', mx + 12, contentY, tabW, 34, 'TEMAN', {
+    const friendCount = store.getFriends().length;
+    drawPixelButton('lb_friends', mx + 12, contentY, tabW, 34, `TEMAN (${friendCount})`, {
       fill: leaderboardTab === 'friends' ? '#2563eb' : '#1e293b',
       highlight: leaderboardTab === 'friends' ? '#60a5fa' : '#334155',
       fontSize: 12,
@@ -4697,6 +4881,7 @@ export function createGameEngine(platform) {
         platform.sfx.playClick();
         leaderboardTab = 'friends';
         modalScroll = 0;
+        net.fetchFriendsLeaderboard();
       },
     });
     drawPixelButton('lb_global', mx + 20 + tabW, contentY, tabW, 34, 'GLOBAL', {
@@ -4707,37 +4892,101 @@ export function createGameEngine(platform) {
         platform.sfx.playClick();
         leaderboardTab = 'global';
         modalScroll = 0;
+        net.fetchLeaderboard();
       },
     });
 
     const listY = contentY + 46;
     const listH = contentH - 76;
     const netStatus = net.getStatus();
-    const liveRows = leaderboardTab === 'global' ? net.getLiveGlobalLeaderboard() : null;
-    let rows;
-    if (liveRows && liveRows.length > 0) {
-      // Merge local player if not yet synced on server
-      const hasMe = liveRows.some((r) => r.isMe);
-      rows = hasMe
-        ? [...liveRows]
-        : [
-            ...liveRows,
-            {
-              id: 'me',
-              name: `${netStatus.playerName} (Kamu)`,
-              points: store.state.points,
-              rod: store.getEquippedRod().name,
-              avatarColor: (CHARACTER_SKINS.find((s) => s.id === store.state.characterId) || CHARACTER_SKINS[0]).accent,
-              characterId: store.state.characterId,
-              isMe: true,
-            },
-          ];
+    const mySkin = CHARACTER_SKINS.find((s) => s.id === store.state.characterId) || CHARACTER_SKINS[0];
+    const myRowFallback = {
+      id: netStatus.playerId || 'me',
+      name: `${netStatus.playerName} (Kamu)`,
+      rawName: netStatus.playerName,
+      points: store.state.points,
+      rod: store.getEquippedRod().name,
+      totalCaught: store.state.totalCaught,
+      online: true,
+      islandId: store.state.currentIslandId,
+      avatarColor: mySkin.accent,
+      characterId: store.state.characterId,
+      isMe: true,
+    };
+
+    let rows = [];
+    if (leaderboardTab === 'friends') {
+      if (friendCount === 0) {
+        // Clean empty friends guide!
+        drawPixelBox(mx + 14, listY + 12, mw - 28, 174, '#1e293b', '#334155');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fde047';
+        ctx.font = `bold 13px ${FONT_FAMILY}`;
+        ctx.fillText('Belum Ada Teman!', mx + mw / 2, listY + 42);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillText('Tap karakter player lain di pulau atau', mx + mw / 2, listY + 72);
+        ctx.fillText('tap nama player di tab GLOBAL untuk', mx + mw / 2, listY + 90);
+        ctx.fillText('melihat info & Tambah Teman!', mx + mw / 2, listY + 108);
+        drawPixelButton('lb_empty_to_global', mx + mw / 2 - 84, listY + 132, 168, 36, 'LIHAT GLOBAL ▶', {
+          fill: '#d97706',
+          highlight: '#fbbf24',
+          fontSize: 12,
+          onClick: () => {
+            platform.sfx.playClick();
+            leaderboardTab = 'global';
+            modalScroll = 0;
+            net.fetchLeaderboard();
+          },
+        });
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText('Leaderboard TEMAN hanya menampilkan teman yang kamu tambahkan.', mx + mw / 2, my + mh - 16);
+        return;
+      }
+
+      const liveFriends = net.getLiveFriendsLeaderboard();
+      if (Array.isArray(liveFriends) && liveFriends.length > 0) {
+        const hasMe = liveFriends.some((r) => r.isMe);
+        rows = hasMe ? [...liveFriends] : [...liveFriends, myRowFallback];
+      } else {
+        // Immediate local preview from saved friends while server fetch completes
+        rows = [
+          myRowFallback,
+          ...store.getFriends().map((f) => {
+            const peer = net.getRemotePlayers().find((rp) => rp.playerId === f.id);
+            const charId = (peer && peer.characterId) || f.characterId || 'boy';
+            const sk = CHARACTER_SKINS.find((s) => s.id === charId) || CHARACTER_SKINS[0];
+            return {
+              id: f.id,
+              name: (peer && peer.name) || f.name,
+              rawName: (peer && peer.name) || f.name,
+              points: 0,
+              rod: 'Memuat...',
+              online: Boolean(peer),
+              islandId: (peer && peer.islandId) || null,
+              avatarColor: sk.accent,
+              characterId: charId,
+              isMe: false,
+            };
+          }),
+        ];
+      }
       rows.sort((a, b) => b.points - a.points);
     } else {
-      rows = store.getLeaderboard(leaderboardTab);
+      const liveRows = net.getLiveGlobalLeaderboard();
+      if (liveRows && liveRows.length > 0) {
+        const hasMe = liveRows.some((r) => r.isMe);
+        rows = hasMe ? [...liveRows] : [...liveRows, myRowFallback];
+        rows.sort((a, b) => b.points - a.points);
+      } else {
+        rows = store.getLeaderboard('global');
+      }
     }
-    const rowH = 52;
-    modalMaxScroll = Math.max(0, rows.length * (rowH + 8) - listH);
+
+    const rowH = 54;
+    modalMaxScroll = Math.max(0, rows.length * (rowH + 8) - listH + 12);
     modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
     ctx.save();
@@ -4751,6 +5000,7 @@ export function createGameEngine(platform) {
 
       const rank = idx + 1;
       const rankColor = rank === 1 ? '#fbbf24' : rank === 2 ? '#e2e8f0' : rank === 3 ? '#fb923c' : '#94a3b8';
+      const isFr = !entry.isMe && store.isFriend(entry.id);
 
       drawPixelBox(
         mx + 12,
@@ -4758,18 +5008,18 @@ export function createGameEngine(platform) {
         mw - 24,
         rowH,
         entry.isMe ? '#172554' : '#1e293b',
-        entry.isMe ? '#fde047' : '#334155'
+        entry.isMe ? '#fde047' : isFr ? '#4ade80' : '#334155'
       );
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = rankColor;
-      ctx.font = `bold 16px ${FONT_FAMILY}`;
-      ctx.fillText(`#${rank}`, mx + 34, ry + rowH / 2);
+      ctx.font = `bold 15px ${FONT_FAMILY}`;
+      ctx.fillText(`#${rank}`, mx + 33, ry + rowH / 2);
 
       // Real chibi character headshot portrait in Leaderboard!
-      const avX = mx + 52;
-      const avY = ry + 9;
+      const avX = mx + 50;
+      const avY = ry + 10;
       const avSize = 34;
       drawPixelBox(avX, avY, avSize, avSize, '#0f172a', entry.avatarColor || '#38bdf8');
       const drewHead = sprites.drawPlayerHeadshot(ctx, entry.characterId || 'boy', avX + 1, avY + 1, avSize - 2);
@@ -4777,33 +5027,52 @@ export function createGameEngine(platform) {
         ctx.fillStyle = entry.avatarColor || '#38bdf8';
         ctx.fillRect(avX + 3, avY + 3, avSize - 6, avSize - 6);
       }
+      if (entry.online) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(avX + avSize - 7, avY + avSize - 7, 8, 8);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(avX + avSize - 6, avY + avSize - 6, 6, 6);
+      }
 
       ctx.textAlign = 'left';
       ctx.fillStyle = entry.isMe ? '#fde047' : '#ffffff';
       ctx.font = `bold 12px ${FONT_FAMILY}`;
-      ctx.fillText(entry.name, mx + 94, ry + 19);
+      const nm = `${isFr ? '★ ' : ''}${entry.name}`;
+      ctx.fillText(nm.length > 16 ? nm.slice(0, 15) + '…' : nm, mx + 92, ry + 18);
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = `10px ${FONT_FAMILY}`;
-      ctx.fillText(entry.rod, mx + 94, ry + 36);
+      ctx.fillText(entry.rod, mx + 92, ry + 36);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#7dd3fc';
-      ctx.font = `bold 13px ${FONT_FAMILY}`;
-      ctx.fillText(`${formatNum(entry.points)} pt`, mx + mw - 22, ry + rowH / 2);
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText(`${formatNum(entry.points)} pt`, mx + mw - 20, ry + 19);
+
+      if (!entry.isMe) {
+        ctx.fillStyle = isFr ? '#4ade80' : '#64748b';
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.fillText(isFr ? 'TEMAN • INFO ▸' : 'INFO / ADD ▸', mx + mw - 20, ry + 38);
+        if (ry >= listY - 8 && ry + rowH <= listY + listH + 8) {
+          registerButton(`lb_row_${entry.id}_${idx}`, mx + 12, ry, mw - 24, rowH, () => {
+            platform.sfx.playClick();
+            openPlayerInfoModal(entry);
+          });
+        }
+      }
     });
 
     ctx.restore();
 
     ctx.fillStyle = netStatus.connected ? '#4ade80' : '#64748b';
-    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.font = `bold 9px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillText(
-      leaderboardTab === 'global' && netStatus.connected
-        ? `● LIVE SERVER (${netStatus.room} • ${netStatus.onlineCount} Online)`
-        : leaderboardTab === 'friends'
-          ? 'Teman TikTok (siap dihubungkan ke Open Data Domain).'
-          : 'Mode Lokal: jalankan server untuk leaderboard online.',
+      leaderboardTab === 'friends'
+        ? `● LEADERBOARD TEMAN (${friendCount} Teman) — Tap nama untuk Info / Hapus`
+        : netStatus.connected
+          ? `● LIVE GLOBAL (${netStatus.onlineCount} Online) — Tap nama untuk Info & Add Friend!`
+          : 'Mode Lokal: hubungkan internet untuk leaderboard online.',
       mx + mw / 2,
       my + mh - 16
     );
@@ -5128,6 +5397,7 @@ export function createGameEngine(platform) {
     const { width, height, pixelRatio } = platform.getSize();
     buttons = [];
     worldHotspots = { rodShop: null, fishShop: null, boat: null };
+    remotePlayerHotspots = [];
 
     ctx.save();
     ctx.scale(pixelRatio, pixelRatio);
@@ -5144,6 +5414,8 @@ export function createGameEngine(platform) {
       drawCharSelectModal(width, height);
     } else if (activeModal === 'profile') {
       drawProfileModal(width, height);
+    } else if (activeModal === 'playerInfo') {
+      drawPlayerInfoModal(width, height);
     } else if (activeModal === 'bucket') {
       drawBucketModal(width, height);
     } else if (activeModal === 'shop') {
@@ -5234,6 +5506,27 @@ export function createGameEngine(platform) {
     if (!activeModal && fishing.phase === 'idle') {
       const { height } = platform.getSize();
       const { pierY } = getLayoutMetrics(height);
+
+      // Tap any online player character to open their Info & Add Friend card!
+      for (let i = remotePlayerHotspots.length - 1; i >= 0; i--) {
+        const hs = remotePlayerHotspots[i];
+        if (hitRect(x, y, hs)) {
+          platform.sfx.playClick();
+          net.fetchLeaderboard();
+          openPlayerInfoModal({
+            id: hs.peer.playerId,
+            name: hs.peer.name,
+            characterId: hs.peer.characterId,
+            online: true,
+            islandId: hs.peer.islandId,
+            rodId: hs.peer.rodId,
+            rodSkinId: hs.peer.rodSkinId,
+            petId: hs.peer.petId,
+            bobberId: hs.peer.bobberId,
+          });
+          return;
+        }
+      }
 
       if (hitRect(x, y, worldHotspots.rodShop)) {
         platform.sfx.playClick();

@@ -33,7 +33,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
   let currentRoom = platform.getQueryParam?.('room') || CONFIG.DEFAULT_ROOM;
   let onlineCount = 1;
   let liveGlobalRows = null;
+  let liveFriendsRows = null;
   let isFetchingLeaderboard = false;
+  let isFetchingFriends = false;
   let lastLocalCatch = null;
   let lastLocalChat = null;
   let localChatBubble = { text: '', timer: 0 };
@@ -699,8 +701,16 @@ export function createNetworkManager(platform, store, callbacks = {}) {
           return {
             id: r.id,
             name: r.id === localPlayerId ? `${r.name} (Kamu)` : r.name,
+            rawName: r.name,
             points: r.points,
             rod: r.rod || 'Pancing Bambu',
+            totalCaught: r.totalCaught || 0,
+            online: Boolean(r.online),
+            islandId: r.islandId || null,
+            rodId: r.rodId || null,
+            rodSkinId: r.rodSkinId || 'none',
+            petId: r.petId || null,
+            bobberId: r.bobberId || 'classic',
             avatarColor: skin.accent,
             characterId: VALID_SKIN_IDS.has(r.characterId) ? r.characterId : 'boy',
             isMe: r.id === localPlayerId,
@@ -709,6 +719,74 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       }
     }).catch(() => {}).finally(() => {
       isFetchingLeaderboard = false;
+    });
+  }
+
+  function fetchFriendsLeaderboard() {
+    if (isFetchingFriends || !CONFIG.SERVER_HTTP_URL) return;
+    const savedFriends = store.getFriends ? store.getFriends() : [];
+    const idList = savedFriends.map((f) => f.id).filter(Boolean);
+    if (localPlayerId && !idList.includes(localPlayerId)) idList.push(localPlayerId);
+    if (idList.length === 0) {
+      liveFriendsRows = [];
+      return;
+    }
+    isFetchingFriends = true;
+    platform.httpRequest({
+      url: `${CONFIG.SERVER_HTTP_URL}/api/leaderboard?ids=${encodeURIComponent(idList.join(','))}`,
+      method: 'GET',
+    }).then((res) => {
+      if (res && res.ok && Array.isArray(res.rows)) {
+        const byId = new Map();
+        for (const r of res.rows) {
+          const skin = CHARACTER_SKINS.find((s) => s.id === r.characterId) || CHARACTER_SKINS[0];
+          byId.set(r.id, {
+            id: r.id,
+            name: r.id === localPlayerId ? `${r.name} (Kamu)` : r.name,
+            rawName: r.name,
+            points: Number(r.points) || 0,
+            rod: r.rod || 'Pancing Bambu',
+            totalCaught: Number(r.totalCaught) || 0,
+            online: Boolean(r.online || r.id === localPlayerId),
+            islandId: r.islandId || null,
+            rodId: r.rodId || null,
+            rodSkinId: r.rodSkinId || 'none',
+            petId: r.petId || null,
+            bobberId: r.bobberId || 'classic',
+            avatarColor: skin.accent,
+            characterId: VALID_SKIN_IDS.has(r.characterId) ? r.characterId : 'boy',
+            isMe: r.id === localPlayerId,
+          });
+        }
+        // Keep local saved friends even if they haven't synced a score row yet
+        for (const f of savedFriends) {
+          if (!byId.has(f.id)) {
+            const peer = remotePlayers.get(f.id);
+            const charId = (peer && peer.characterId) || f.characterId || 'boy';
+            const skin = CHARACTER_SKINS.find((s) => s.id === charId) || CHARACTER_SKINS[0];
+            byId.set(f.id, {
+              id: f.id,
+              name: (peer && peer.name) || f.name || 'Teman',
+              rawName: (peer && peer.name) || f.name || 'Teman',
+              points: 0,
+              rod: 'Pancing Bambu',
+              totalCaught: 0,
+              online: Boolean(peer),
+              islandId: (peer && peer.islandId) || null,
+              rodId: (peer && peer.rodId) || null,
+              rodSkinId: (peer && peer.rodSkinId) || 'none',
+              petId: (peer && peer.petId) || null,
+              bobberId: (peer && peer.bobberId) || 'classic',
+              avatarColor: skin.accent,
+              characterId: charId,
+              isMe: false,
+            });
+          }
+        }
+        liveFriendsRows = Array.from(byId.values()).sort((a, b) => b.points - a.points);
+      }
+    }).catch(() => {}).finally(() => {
+      isFetchingFriends = false;
     });
   }
 
@@ -756,6 +834,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     sendCatch,
     syncScore,
     fetchLeaderboard,
+    fetchFriendsLeaderboard,
     setPlayerName,
     getRemotePlayers() { return Array.from(remotePlayers.values()); },
     getChatMessages() { return chatMessages; },
@@ -777,6 +856,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     },
     getLiveGlobalLeaderboard() {
       return liveGlobalRows;
+    },
+    getLiveFriendsLeaderboard() {
+      return liveFriendsRows;
     },
   };
 }

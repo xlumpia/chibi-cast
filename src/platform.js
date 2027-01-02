@@ -95,6 +95,120 @@ class RetroSfx {
   playClick() {
     this.playTone(620, 0.04, 'square', 0.05);
   }
+
+  playNoiseBurst(duration = 0.25, { filterType = 'lowpass', freqStart = 600, freqEnd = 120, volume = 0.14, q = 1.0, delay = 0 } = {}) {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    try {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.Q.value = q;
+      const t0 = ctx.currentTime + delay;
+      filter.frequency.setValueAtTime(Math.max(30, freqStart), t0);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), t0 + duration);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t0);
+      src.stop(t0 + duration + 0.02);
+    } catch {}
+  }
+
+  playRodSplashFX(type) {
+    if (type === 'lightning') {
+      // Sharp thunderbolt crack + crackling mid-sparks + deep rolling rumble!
+      this.playNoiseBurst(0.14, { filterType: 'bandpass', freqStart: 2400, freqEnd: 520, volume: 0.20, q: 1.4 });
+      this.playNoiseBurst(0.55, { filterType: 'lowpass', freqStart: 420, freqEnd: 65, volume: 0.18, delay: 0.05 });
+      this.playTone(135, 0.45, 'sawtooth', 0.10, 42);
+      setTimeout(() => this.playTone(880, 0.07, 'square', 0.06, 320), 40);
+      setTimeout(() => this.playTone(1240, 0.06, 'triangle', 0.05, 480), 95);
+    } else if (type === 'magic') {
+      // Mystical Sakura rune chime arpeggio + airy bell shimmer!
+      this.playNoiseBurst(0.32, { filterType: 'bandpass', freqStart: 1800, freqEnd: 3400, volume: 0.06, q: 2.2 });
+      const notes = [523, 659, 784, 988, 1318, 1568];
+      notes.forEach((n, i) => {
+        setTimeout(() => {
+          this.playTone(n, 0.26, 'sine', 0.085);
+          this.playTone(n * 2, 0.18, 'triangle', 0.035);
+        }, i * 52);
+      });
+    } else if (type === 'beam') {
+      // Radiant celestial laser swell + crystalline harmonic chord!
+      this.playTone(260, 0.42, 'triangle', 0.11, 1046);
+      this.playTone(390, 0.46, 'sine', 0.09, 1568);
+      this.playNoiseBurst(0.38, { filterType: 'bandpass', freqStart: 900, freqEnd: 3600, volume: 0.09, q: 1.6 });
+      setTimeout(() => {
+        this.playTone(1046, 0.42, 'sine', 0.08);
+        this.playTone(1318, 0.42, 'sine', 0.065);
+        this.playTone(1568, 0.48, 'triangle', 0.06);
+      }, 150);
+    } else if (type === 'dragon') {
+      // Epic Golden Dragon fiery boom + deep sub-rumble + blazing flame crackle + golden fifth!
+      this.playNoiseBurst(0.68, { filterType: 'lowpass', freqStart: 780, freqEnd: 70, volume: 0.24 });
+      this.playNoiseBurst(0.45, { filterType: 'bandpass', freqStart: 1600, freqEnd: 420, volume: 0.12, delay: 0.08 });
+      this.playTone(115, 0.62, 'sawtooth', 0.13, 36);
+      this.playTone(172, 0.50, 'triangle', 0.10, 54);
+      setTimeout(() => {
+        this.playTone(587, 0.32, 'triangle', 0.08, 880);
+        this.playTone(880, 0.38, 'sine', 0.075);
+      }, 120);
+    }
+  }
+
+  playBossHook(isSecret = false) {
+    // Deep dramatic boss-fish water rumble + anomaly alert!
+    this.playNoiseBurst(0.55, { filterType: 'lowpass', freqStart: 540, freqEnd: 65, volume: 0.22 });
+    this.playTone(isSecret ? 92 : 108, 0.52, 'sawtooth', 0.12, 38);
+    if (isSecret) {
+      setTimeout(() => this.playTone(920, 0.16, 'square', 0.08, 240), 40);
+      setTimeout(() => this.playTone(340, 0.22, 'triangle', 0.09, 1480), 140);
+      this.playNoiseBurst(0.18, { filterType: 'bandpass', freqStart: 2600, freqEnd: 620, volume: 0.16, delay: 0.06 });
+    } else {
+      setTimeout(() => this.playTone(220, 0.28, 'sawtooth', 0.08, 165), 60);
+      setTimeout(() => this.playTone(330, 0.32, 'triangle', 0.08, 440), 120);
+    }
+  }
+
+  playBossPulse(isSecret = false) {
+    // Rhythmic rumble & crackle during Mythic / Secret reeling struggle!
+    this.playNoiseBurst(0.28, { filterType: 'lowpass', freqStart: 420, freqEnd: 75, volume: 0.15 });
+    this.playTone(isSecret ? 84 : 96, 0.26, 'sawtooth', 0.09, 44);
+    if (isSecret) {
+      this.playNoiseBurst(0.11, { filterType: 'bandpass', freqStart: 2400, freqEnd: 720, volume: 0.12 });
+      setTimeout(() => this.playTone(1180, 0.09, 'triangle', 0.06, 560), 30);
+    } else {
+      setTimeout(() => this.playTone(392, 0.14, 'triangle', 0.065, 294), 30);
+    }
+  }
+
+  playBossFinisher(isSecret = false) {
+    // Grand triumph explosion + heroic fanfare!
+    this.playNoiseBurst(0.65, { filterType: 'lowpass', freqStart: 920, freqEnd: 85, volume: 0.22 });
+    this.playTone(120, 0.55, 'sawtooth', 0.11, 44);
+    const notes = isSecret
+      ? [523, 659, 784, 1046, 1318, 1568, 2093]
+      : [523, 659, 784, 1046, 1318, 1568];
+    notes.forEach((n, i) => {
+      setTimeout(() => {
+        this.playTone(n, 0.24, 'triangle', 0.095);
+        this.playTone(n * 1.5, 0.18, 'sine', 0.045);
+      }, 60 + i * 70);
+    });
+  }
 }
 
 export function createPlatform() {
@@ -129,11 +243,11 @@ export function createPlatform() {
       if (audio) return audio;
       if (isTikTok && typeof tt.createInnerAudioContext === 'function') {
         audio = tt.createInnerAudioContext();
-        audio.src = './assets/bgm_island.wav';
+        audio.src = './assets/bgm_island.wav?v=16';
         audio.loop = true;
         audio.volume = 0.42;
       } else if (typeof Audio !== 'undefined') {
-        audio = new Audio('./assets/bgm_island.wav');
+        audio = new Audio('./assets/bgm_island.wav?v=16');
         audio.loop = true;
         audio.volume = 0.42;
       }

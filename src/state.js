@@ -37,6 +37,7 @@ function createDefaultState() {
     equippedRodId: 'bamboo',
     ownedRodIds: ['bamboo'],
     heldFishUid: null,
+    friends: [], // { id, name, characterId, addedAt }
     bucket: [], // { uid, speciesId, kg, coins, points, caughtAt, favorite }
     collection: {}, // { [speciesId]: { count, maxKg, firstCaughtAt } }
   };
@@ -71,6 +72,7 @@ export function createGameState(platform) {
   if (!state.unlockedIslands.includes(state.currentIslandId)) state.currentIslandId = 'chibi';
 
   if (!Array.isArray(state.bucket)) state.bucket = [];
+  if (!Array.isArray(state.friends)) state.friends = [];
   if (!state.collection || typeof state.collection !== 'object') state.collection = {};
   if (state.heldFishUid && !state.bucket.some((b) => b.uid === state.heldFishUid)) {
     state.heldFishUid = null;
@@ -435,6 +437,36 @@ export function createGameState(platform) {
     return { discovered, total: FISH_SPECIES.length };
   }
 
+  function getFriends() {
+    return state.friends;
+  }
+
+  function isFriend(playerId) {
+    if (!playerId) return false;
+    return state.friends.some((f) => f.id === playerId);
+  }
+
+  function toggleFriend(profile) {
+    if (!profile || !profile.id) return { ok: false, added: false };
+    const idx = state.friends.findIndex((f) => f.id === profile.id);
+    if (idx !== -1) {
+      state.friends.splice(idx, 1);
+      save();
+      return { ok: true, added: false };
+    }
+    if (state.friends.length >= 35) {
+      return { ok: false, reason: 'limit' };
+    }
+    state.friends.push({
+      id: profile.id,
+      name: String(profile.name || 'Pemancing').slice(0, 18),
+      characterId: profile.characterId || 'boy',
+      addedAt: Date.now(),
+    });
+    save();
+    return { ok: true, added: true };
+  }
+
   function setCharacter(charId) {
     const skin = CHARACTER_SKINS.find((s) => s.id === charId);
     if (!skin || !state.ownedSkins.includes(charId)) return;
@@ -492,6 +524,9 @@ export function createGameState(platform) {
     unlockOrTravelIsland,
     spendCoinsForParty,
     getCollectionProgress,
+    getFriends,
+    isFriend,
+    toggleFriend,
     getLeaderboard,
   };
 }
