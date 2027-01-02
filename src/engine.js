@@ -49,7 +49,15 @@ export function createGameEngine(platform) {
   // Runtime scene state
   let time = 0;
   let lastTs = 0;
-  let activeModal = store.state.characterChosen ? null : 'charSelect'; // null | 'charSelect' | 'profile' | 'playerInfo' | 'bucket' | 'shop' | 'collection' | 'leaderboard'
+  const shouldShowInstallOnStart = !platform.isTikTok && !platform.isStandaloneMode?.();
+  let activeModal = !store.state.characterChosen
+    ? 'charSelect'
+    : shouldShowInstallOnStart
+      ? 'installPrompt'
+      : null; // null | 'charSelect' | 'installPrompt' | 'profile' | 'playerInfo' | 'bucket' | 'shop' | 'collection' | 'leaderboard'
+  let onboardingStep = platform.isTikTok ? 'char' : 'name'; // 'name' | 'char'
+  let onboardingNameError = '';
+  let installHintText = '';
   let pendingCharId = store.state.characterId || 'boy';
   let pendingName = '';
   let leaderboardTab = 'global';
@@ -5120,13 +5128,132 @@ export function createGameEngine(platform) {
   }
 
   function drawCharSelectModal(width, height) {
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
     ctx.fillRect(0, 0, width, height);
+    registerButton('charselect_backdrop', 0, 0, width, height, () => {});
 
     const netStatus = net.getStatus();
-    const displayName = pendingName || netStatus.playerName || store.state.playerName || 'Pemancing';
     const mw = Math.min(356, width - 22);
-    const mh = platform.isTikTok ? 350 : 422;
+
+    // Step 1: Mandatory Nickname Prompt FIRST (non-TikTok web/PWA)
+    if (!platform.isTikTok && onboardingStep === 'name') {
+      const mh = 342;
+      const mx = Math.round((width - mw) / 2);
+      const my = Math.round((height - mh) / 2 - 12);
+
+      drawPixelBox(mx, my, mw, mh, '#0f172a', '#fbbf24', '#1e293b');
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(mx, my, mw, 48);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(mx, my + 46, mw, 2);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fef08a';
+      ctx.font = `bold 14px ${FONT_FAMILY}`;
+      ctx.fillText('★ LANGKAH 1/2 — ISI NAMA ★', mx + mw / 2, my + 24);
+
+      // Cute welcoming preview of both starter chibis
+      const previewY = my + 124;
+      const previewFrame = (time % 3.2) > 2.8 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(mx + mw / 2, previewY - 2, 74, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      sprites.drawPlayer(ctx, mx + mw / 2 - 30, previewY, 1, previewFrame, 'boy', 1.45);
+      sprites.drawPlayer(ctx, mx + mw / 2 + 30, previewY, -1, previewFrame, 'girl', 1.45);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText('Selamat Datang di Chibi Cast!', mx + mw / 2, my + 150);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText('Wajib isi nama pemancing dulu sebelum pilih karakter.', mx + mw / 2, my + 168);
+
+      const cleanPending = pendingName.trim();
+      const nameReady = cleanPending.length >= 2;
+      const inputY = my + 186;
+      const inputW = mw - 28;
+      const inputH = 42;
+      const inputBorder = onboardingNameError ? '#f87171' : nameReady ? '#4ade80' : '#38bdf8';
+
+      drawPixelBox(mx + 14, inputY, inputW, inputH, '#1e293b', inputBorder);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      if (cleanPending) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 13px ${FONT_FAMILY}`;
+        ctx.fillText(cleanPending, mx + 26, inputY + inputH / 2);
+      } else {
+        ctx.fillStyle = '#64748b';
+        ctx.font = `12px ${FONT_FAMILY}`;
+        ctx.fillText('Tap untuk ketik nama...', mx + 26, inputY + inputH / 2);
+      }
+
+      const openNameEditor = () => {
+        platform.sfx.playClick();
+        const entered = platform.promptNickname?.(pendingName || '');
+        if (entered === null) return;
+        const trimmed = entered.trim().slice(0, 16);
+        if (trimmed.length < 2) {
+          onboardingNameError = 'Nama minimal 2 huruf ya!';
+          platform.sfx.playFail();
+          return;
+        }
+        pendingName = trimmed;
+        onboardingNameError = '';
+        platform.sfx.playCoin();
+      };
+
+      registerButton('onboarding_name_box', mx + 14, inputY, inputW - 78, inputH, openNameEditor);
+      drawPixelButton('onboarding_name_btn', mx + mw - 90, inputY + 6, 70, 30, cleanPending ? 'UBAH' : 'KETIK', {
+        fill: '#2563eb',
+        highlight: '#60a5fa',
+        fontSize: 10,
+        onClick: openNameEditor,
+      });
+
+      ctx.textAlign = 'center';
+      if (onboardingNameError) {
+        ctx.fillStyle = '#f87171';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText(`⚠ ${onboardingNameError}`, mx + mw / 2, inputY + inputH + 16);
+      } else if (nameReady) {
+        ctx.fillStyle = '#4ade80';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText(`✓ Nama siap dipakai (${cleanPending.length}/16 huruf)`, mx + mw / 2, inputY + inputH + 16);
+      } else {
+        ctx.fillStyle = '#64748b';
+        ctx.font = `10px ${FONT_FAMILY}`;
+        ctx.fillText('Minimal 2 huruf, maksimal 16 huruf.', mx + mw / 2, inputY + inputH + 16);
+      }
+
+      const nextY = inputY + inputH + 34;
+      drawPixelButton('onboarding_next_char', mx + 20, nextY, mw - 40, 44, 'LANJUT PILIH KARAKTER ▶', {
+        fill: nameReady ? '#16a34a' : '#334155',
+        highlight: nameReady ? '#4ade80' : '#475569',
+        textColor: nameReady ? '#ffffff' : '#94a3b8',
+        fontSize: 12,
+        onClick: () => {
+          if (pendingName.trim().length < 2) {
+            onboardingNameError = 'Wajib isi nama dulu (min. 2 huruf)!';
+            platform.sfx.playFail();
+            openNameEditor();
+            return;
+          }
+          platform.sfx.playClick();
+          onboardingNameError = '';
+          onboardingStep = 'char';
+        },
+      });
+      return;
+    }
+
+    // Step 2: Character Selection
+    const displayName = (pendingName || netStatus.playerName || store.state.playerName || 'Pemancing').trim();
+    const mh = platform.isTikTok ? 350 : 390;
     const mx = Math.round((width - mw) / 2);
     const my = Math.round((height - mh) / 2 - 10);
 
@@ -5139,50 +5266,37 @@ export function createGameEngine(platform) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fef08a';
-    ctx.font = `bold 15px ${FONT_FAMILY}`;
-    ctx.fillText('★ BUAT PEMANCINGMU ★', mx + mw / 2, my + 24);
+    ctx.font = `bold 14px ${FONT_FAMILY}`;
+    ctx.fillText(
+      platform.isTikTok ? '★ BUAT PEMANCINGMU ★' : '★ LANGKAH 2/2 — PILIH KARAKTER ★',
+      mx + mw / 2,
+      my + 24
+    );
 
     let cardsTopY = my + 82;
 
     if (!platform.isTikTok) {
-      // Nickname setup box right on first join!
+      const barY = my + 58;
+      drawPixelBox(mx + 14, barY, mw - 28, 34, '#1e293b', '#334155');
       ctx.textAlign = 'left';
       ctx.fillStyle = '#94a3b8';
-      ctx.font = `bold 10px ${FONT_FAMILY}`;
-      ctx.fillText('NAMA PEMANCING (Tap untuk ganti):', mx + 14, my + 64);
+      ctx.font = `10px ${FONT_FAMILY}`;
+      ctx.fillText('NAMA:', mx + 24, barY + 17);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      const shownName = displayName.length > 14 ? displayName.slice(0, 13) + '…' : displayName;
+      ctx.fillText(shownName, mx + 64, barY + 17);
 
-      const inputY = my + 76;
-      const inputW = mw - 28;
-      const inputH = 38;
-      drawPixelBox(mx + 14, inputY, inputW, inputH, '#1e293b', '#38bdf8');
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `bold 13px ${FONT_FAMILY}`;
-      const shownName = displayName.length > 16 ? displayName.slice(0, 15) + '…' : displayName;
-      ctx.fillText(shownName, mx + 26, inputY + inputH / 2);
-
-      const openNameEditor = () => {
-        platform.sfx.playClick();
-        const entered = platform.promptNickname?.(displayName);
-        if (entered) {
-          pendingName = entered;
-          platform.sfx.playCoin();
-        }
-      };
-
-      registerButton('onboarding_name_box', mx + 14, inputY, inputW - 76, inputH, openNameEditor);
-      drawPixelButton('onboarding_name_btn', mx + mw - 88, inputY + 5, 68, 28, 'UBAH', {
-        fill: '#2563eb',
-        highlight: '#60a5fa',
-        fontSize: 10,
-        onClick: openNameEditor,
+      drawPixelButton('onboarding_back_name', mx + mw - 104, barY + 4, 84, 26, '◀ GANTI', {
+        fill: '#334155',
+        highlight: '#64748b',
+        fontSize: 9,
+        onClick: () => {
+          platform.sfx.playClick();
+          onboardingStep = 'name';
+        },
       });
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = `bold 10px ${FONT_FAMILY}`;
-      ctx.fillText('PILIH KARAKTER:', mx + 14, my + 132);
-      cardsTopY = my + 144;
+      cardsTopY = my + 104;
     } else {
       ctx.fillStyle = '#cbd5e1';
       ctx.font = `11px ${FONT_FAMILY}`;
@@ -5203,10 +5317,15 @@ export function createGameEngine(platform) {
         const chosenName = (pendingName || netStatus.playerName || 'Pemancing').trim().slice(0, 16);
         store.setCharacter(pendingCharId);
         net.setPlayerName(chosenName);
-        activeModal = null;
         player.happyTimer = 1.6;
         platform.sfx.playCatch(false);
         addFloatText(width / 2, height * 0.36, `HALO, ${chosenName.toUpperCase()}!`, '#fef08a');
+        if (!platform.isTikTok && !platform.isStandaloneMode?.()) {
+          installHintText = '';
+          activeModal = 'installPrompt';
+        } else {
+          activeModal = null;
+        }
       },
     });
 
@@ -5214,6 +5333,116 @@ export function createGameEngine(platform) {
     ctx.fillStyle = '#94a3b8';
     ctx.font = `10px ${FONT_FAMILY}`;
     ctx.fillText('Nama & karakter bisa diganti kapan saja di PROFIL.', mx + mw / 2, my + mh - 14);
+  }
+
+  function drawInstallPromptModal(width, height) {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.80)';
+    ctx.fillRect(0, 0, width, height);
+    registerButton('install_backdrop', 0, 0, width, height, () => {});
+
+    const mw = Math.min(346, width - 24);
+    const hasHint = Boolean(installHintText);
+    const mh = hasHint ? 388 : 334;
+    const mx = Math.round((width - mw) / 2);
+    const my = Math.round((height - mh) / 2 - 8);
+
+    drawPixelBox(mx, my, mw, mh, '#0f172a', '#38bdf8', '#1e293b');
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(mx, my, mw, 46);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(mx, my + 44, mw, 2);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = `bold 13px ${FONT_FAMILY}`;
+    ctx.fillText('📲 INSTALL KE LAYAR UTAMA', mx + 14, my + 23);
+
+    const dismissModal = () => {
+      platform.sfx.playClick();
+      installHintText = '';
+      activeModal = null;
+    };
+
+    drawPixelButton('install_close_x', mx + mw - 38, my + 8, 28, 28, '✕', {
+      fill: '#ef4444',
+      highlight: '#f87171',
+      fontSize: 13,
+      onClick: dismissModal,
+    });
+
+    // Animated chibi hero preview badge
+    const badgeCx = mx + mw / 2;
+    const badgeCy = my + 106;
+    const bob = Math.sin(time * 4) * 3;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.beginPath();
+    ctx.arc(badgeCx, badgeCy, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const charId = store.state.characterId || 'boy';
+    const previewFrame = (time % 2.6) > 2.2 ? PLAYER_FRAMES.HAPPY : PLAYER_FRAMES.IDLE_1;
+    sprites.drawPlayer(ctx, badgeCx, badgeCy + 28 + bob, 1, previewFrame, charId, 1.5);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fef08a';
+    ctx.font = `bold 13px ${FONT_FAMILY}`;
+    ctx.fillText('Main Layar Penuh Tanpa Bar Web!', mx + mw / 2, my + 168);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `11px ${FONT_FAMILY}`;
+    ctx.fillText('Pasang Chibi Cast ke Layar Utama HP', mx + mw / 2, my + 188);
+    ctx.fillText('agar tampil seperti APK game asli.', mx + mw / 2, my + 204);
+
+    let btnStartY = my + 226;
+
+    if (hasHint) {
+      const hintBoxY = my + 220;
+      const hintLines = installHintText.split('\n');
+      drawPixelBox(mx + 14, hintBoxY, mw - 28, 48, '#1e293b', '#facc15');
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      hintLines.forEach((line, idx) => {
+        ctx.fillText(line, mx + mw / 2, hintBoxY + 16 + idx * 16);
+      });
+      btnStartY = hintBoxY + 58;
+    }
+
+    drawPixelButton('install_now_btn', mx + 18, btnStartY, mw - 36, 42, '📲 INSTALL SEKARANG', {
+      fill: '#16a34a',
+      highlight: '#4ade80',
+      fontSize: 13,
+      onClick: () => {
+        platform.sfx.playClick();
+        platform.promptInstallApp?.().then((res) => {
+          if (res === 'accepted' || res === 'installed') {
+            installHintText = '';
+            activeModal = null;
+            platform.sfx.playCatch(true);
+            addFloatText(width / 2, height * 0.3, '★ CHIBI CAST TERPASANG!', '#4ade80');
+          } else if (res === 'ios_hint') {
+            installHintText = 'Safari iPhone: Ketuk tombol Share (⬆)\nlalu pilih "Tambah ke Layar Utama"';
+          } else if (res === 'manual_hint') {
+            installHintText = 'Chrome: Ketuk menu (⋮) di pojok kanan atas\nlalu pilih "Install App / Layar Utama"';
+          } else if (res === 'dismissed') {
+            installHintText = '';
+            activeModal = null;
+          }
+        });
+      },
+    });
+
+    drawPixelButton('install_reject_btn', mx + 18, btnStartY + 50, mw - 36, 36, 'NANTI SAJA', {
+      fill: '#334155',
+      highlight: '#64748b',
+      textColor: '#e2e8f0',
+      fontSize: 11,
+      onClick: dismissModal,
+    });
   }
 
   function drawProfileModal(width, height) {
@@ -5412,6 +5641,8 @@ export function createGameEngine(platform) {
 
     if (activeModal === 'charSelect') {
       drawCharSelectModal(width, height);
+    } else if (activeModal === 'installPrompt') {
+      drawInstallPromptModal(width, height);
     } else if (activeModal === 'profile') {
       drawProfileModal(width, height);
     } else if (activeModal === 'playerInfo') {
