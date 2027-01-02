@@ -131,6 +131,21 @@ const SKIN_SHEET_MAP = {
   samurai: 'playerSamurai',
 };
 
+// Visual scale compensation so tall hats/crowns/topknots never make skins look smaller than base boy/girl!
+const SKIN_VISUAL_SCALE = {
+  boy:          1.00,
+  girl:         1.00,
+  sakura_girl:  1.00,
+  queen:        1.00,
+  dino:         1.10,
+  dino_pink:    1.10,
+  miko_girl:    1.11,
+  pirate:       1.12,
+  mermaid_girl: 1.12,
+  samurai:      1.14,
+  sultan:       1.15,
+};
+
 const NPC_CELLS = {
   pak_tono:     { sheet: 'npcs',       col: 0, row: 0 },
   bu_sari:      { sheet: 'npcs',       col: 1, row: 0 },
@@ -251,7 +266,7 @@ export function createSpriteBank(platform) {
   loadSheet('playerDinoPink',   './assets/player_dino_pink_sheet.png');
   loadSheet('playerDino',       './assets/player_dino_sheet.png');
   loadSheet('playerQueen',      './assets/player_queen_sheet.png?v=4');
-  loadSheet('playerMermaid',    './assets/player_mermaid_sheet.png?v=7');
+  loadSheet('playerMermaid',    './assets/player_mermaid_sheet.png?v=17');
   loadSheet('playerSultan',     './assets/player_sultan_sheet.png?v=4');
   loadSheet('playerMiko',       './assets/player_miko_sheet.png?v=11');
   loadSheet('playerSamurai',    './assets/player_samurai_sheet.png?v=11');
@@ -338,11 +353,14 @@ export function createSpriteBank(platform) {
   function drawPlayer(ctx, frameIndex, centerX, footY, size = 76, flipX = false, charId = 'boy') {
     const sheetKey = SKIN_SHEET_MAP[charId] || 'playerBoy';
     const sheet = images[sheetKey] && images[sheetKey].ready ? images[sheetKey] : images.playerBoy;
+    const rawScale = SKIN_VISUAL_SCALE[charId] || 1.0;
+    const effScale = size <= 56 ? Math.min(rawScale, 1.07) : rawScale;
+    const effSize = Math.round(size * effScale);
     const col = frameIndex % sheet.cols;
     const row = Math.floor(frameIndex / sheet.cols);
-    const dx = centerX - size / 2;
-    const dy = footY - size;
-    const ok = drawAtlasCell(ctx, sheet, col, row, dx, dy, size, size, flipX);
+    const dx = centerX - effSize / 2;
+    const dy = footY - effSize;
+    const ok = drawAtlasCell(ctx, sheet, col, row, dx, dy, effSize, effSize, flipX);
     if (!ok) {
       ctx.fillStyle = charId === 'girl' ? '#f43f5e' : '#2563eb';
       ctx.fillRect(Math.round(centerX - 16), Math.round(footY - 42), 32, 42);
