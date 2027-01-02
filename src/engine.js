@@ -120,6 +120,8 @@ export function createGameEngine(platform) {
     fishTarget: 0.5,
     fishRetargetTimer: 1.25,
     progress: 0.36,
+    catchCooldown: 0,
+    bossBurstTimer: 0,
   };
 
   // Normalized reference pier height so bobber water depth matches across all screen heights
@@ -430,8 +432,12 @@ export function createGameEngine(platform) {
 
     if (type === 'dragon') {
       screenShake = Math.max(screenShake, 7.5);
-    } else if (type === 'lightning' || type === 'beam') {
-      screenShake = Math.max(screenShake, 4.2);
+    } else if (type === 'beam') {
+      screenShake = Math.max(screenShake, 5.5);
+    } else if (type === 'lightning') {
+      screenShake = Math.max(screenShake, 4.5);
+    } else if (type === 'magic') {
+      screenShake = Math.max(screenShake, 3.5);
     }
 
     const pal = type === 'lightning'
@@ -441,7 +447,7 @@ export function createGameEngine(platform) {
         : type === 'beam'
           ? ['#ffffff', '#fde047', '#38bdf8', '#c084fc']
           : ['#ffffff', '#fef08a', '#facc15', '#fb923c', '#ef4444'];
-    const count = type === 'dragon' ? 48 : 26;
+    const count = type === 'dragon' ? 48 : type === 'beam' ? 38 : type === 'magic' ? 34 : 26;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * (0.06 + Math.random() * 0.88);
       const spd = (type === 'dragon' ? 88 : type === 'beam' ? 70 : 58) + Math.random() * (type === 'dragon' ? 155 : 125);
@@ -525,7 +531,7 @@ export function createGameEngine(platform) {
   }
 
   function startCast() {
-    if (activeModal || fishing.phase !== 'idle') return;
+    if (activeModal || fishing.phase !== 'idle' || fishing.catchCooldown > 0) return;
     if (!isOnPier()) {
       walkTo(WORLD.defaultPlayerX);
       return;
@@ -595,6 +601,7 @@ export function createGameEngine(platform) {
     spawnSplash(fishing.bobberX, fishing.bobberY, 14, rarity.color);
     spawnRipple(fishing.bobberX, fishing.bobberY, 38);
     if (rarity.order >= 6) {
+      fishing.bossBurstTimer = rarity.order >= 7 ? 0.85 : 1.05;
       spawnBossFishBurst(fishing.bobberX, fishing.bobberY, rarity.id, false);
     } else if (rarity.order === 5) {
       screenShake = Math.max(screenShake, 4.5);
@@ -614,7 +621,8 @@ export function createGameEngine(platform) {
     fishing.phase = 'idle';
     fishing.hooked = null;
     fishing.splashGlow = 0;
-    player.happyTimer = 2.0;
+    fishing.catchCooldown = 2.0;
+    player.happyTimer = 2.2;
 
     // Launch spinning fish upward into the frameless upper-screen showcase (auto-stored in bucket!)
     catchShowcase = {
@@ -982,6 +990,9 @@ export function createGameEngine(platform) {
     }
 
     // 5. Fishing State Machine
+    if (fishing.catchCooldown > 0) {
+      fishing.catchCooldown = Math.max(0, fishing.catchCooldown - dt);
+    }
     if (fishing.splashGlow > 0) {
       fishing.splashGlow = Math.max(0, fishing.splashGlow - dt * 1.45);
     }
@@ -1095,36 +1106,32 @@ export function createGameEngine(platform) {
         spawnSplash(fishing.bobberX, fishing.bobberY, 2, rarity.order >= 4 ? rarity.color : '#e0f2fe');
       }
 
-      // Dramatic continuous tremor & periodic energy bursts when fighting MYTHIC (6) or SECRET (7) fish!
+      // Dramatic continuous tremor & guaranteed rhythmic explosions when fighting MYTHIC (6) or SECRET (7) fish!
       if (rarity.order >= 6) {
         const isSecret = rarity.order >= 7;
-        const tensionTremor = (isSecret ? 3.8 : 2.4) + fishing.progress * (isSecret ? 3.8 : 2.6);
+        const tensionTremor = (isSecret ? 4.8 : 3.2) + fishing.progress * (isSecret ? 4.6 : 3.2);
         screenShake = Math.max(screenShake, tensionTremor);
-        if (Math.random() < dt * (isSecret ? 16 : 11)) {
+        if (Math.random() < dt * (isSecret ? 22 : 16)) {
           const bossPal = isSecret
             ? ['#2dd4bf', '#22d3ee', '#fde047', '#ffffff']
             : ['#fb7185', '#f43f5e', '#fde047', '#ffffff'];
           particles.push({
-            x: fishing.bobberX + (Math.random() * 28 - 14),
+            x: fishing.bobberX + (Math.random() * 32 - 16),
             y: fishing.bobberY,
-            vx: (Math.random() * 2 - 1) * 85,
-            vy: -55 - Math.random() * 95,
+            vx: (Math.random() * 2 - 1) * 98,
+            vy: -65 - Math.random() * 115,
             size: 3 + Math.floor(Math.random() * 4),
             color: bossPal[Math.floor(Math.random() * bossPal.length)],
-            life: 0.55 + Math.random() * 0.35,
-            maxLife: 0.9,
-            gravity: 135,
+            life: 0.60 + Math.random() * 0.40,
+            maxLife: 1.0,
+            gravity: 130,
           });
         }
-        if (Math.random() < dt * (isSecret ? 2.1 : 1.4)) {
-          spawnRipple(fishing.bobberX, fishing.bobberY, isSecret ? 62 : 48);
-          if (isSecret) {
-            // Sudden mini anomaly lightning crackle during Secret fight!
-            spawnBossFishBurst(fishing.bobberX, fishing.bobberY, 'secret', false);
-          } else {
-            screenShake = Math.max(screenShake, 5.5);
-            spawnSplash(fishing.bobberX, fishing.bobberY, 10, '#fb7185');
-          }
+        fishing.bossBurstTimer -= dt;
+        if (fishing.bossBurstTimer <= 0) {
+          fishing.bossBurstTimer = isSecret ? 0.90 : 1.15;
+          spawnBossFishBurst(fishing.bobberX, fishing.bobberY, rarity.id, false);
+          platform.vibrate('heavy');
         }
       }
 
@@ -2394,31 +2401,70 @@ export function createGameEngine(platform) {
 
       drawBobberSprite(bx, by, store.state.equippedBobberId || 'classic');
 
-      // Intense pulsing Energy Vortex Ring in water during MYTHIC & SECRET reeling!
+      // Intense continuous Energy Pillar, Double Counter-Rotating Vortex & Line Crackle during MYTHIC & SECRET reeling!
       if (isReeling && fishing.hooked && RARITIES[fishing.hooked.species.rarity].order >= 6) {
         const isSecret = RARITIES[fishing.hooked.species.rarity].order >= 7;
-        const vr = (isSecret ? 46 : 38) + Math.sin(time * 14) * 6;
+        const vr = (isSecret ? 54 : 44) + Math.sin(time * 16) * 7;
+        const colH = isSecret ? 240 : 185;
+        const colW = (isSecret ? 34 : 26) + Math.sin(time * 18) * 6;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
+
+        // Continuous surging vertical energy aura rising from the bobber!
+        const auraGrad = ctx.createLinearGradient(bx, by, bx, by - colH);
+        auraGrad.addColorStop(0, isSecret ? 'rgba(45, 212, 191, 0.55)' : 'rgba(251, 113, 133, 0.52)');
+        auraGrad.addColorStop(0.5, 'rgba(253, 224, 71, 0.24)');
+        auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = auraGrad;
+        ctx.fillRect(bx - colW * 0.5, by - colH, colW, colH);
+
+        // Live crackling energy arc jumping along the taut fishing line!
+        ctx.beginPath();
+        for (let s = 0; s <= 6; s++) {
+          const sf = s / 6;
+          const jx = (s === 0 || s === 6) ? 0 : Math.sin(time * 45 + s * 2.7) * (isSecret ? 9 : 6);
+          const jy = (s === 0 || s === 6) ? 0 : Math.cos(time * 42 + s * 3.1) * (isSecret ? 7 : 5);
+          const lx = lerp(rodTipX, bx, sf) + jx;
+          const ly = lerp(rodTipY, by, sf) + jy;
+          if (s === 0) ctx.moveTo(lx, ly);
+          else ctx.lineTo(lx, ly);
+        }
+        ctx.strokeStyle = isSecret ? 'rgba(45, 212, 191, 0.90)' : 'rgba(251, 113, 133, 0.88)';
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Double counter-rotating boss energy rings in the water!
         ctx.translate(bx, by);
         ctx.scale(1, 0.38);
-        ctx.rotate(time * (isSecret ? 6.5 : 4.5));
-        ctx.strokeStyle = isSecret ? 'rgba(45, 212, 191, 0.92)' : 'rgba(251, 113, 133, 0.90)';
-        ctx.lineWidth = 3.2;
+        ctx.save();
+        ctx.rotate(time * (isSecret ? 7.5 : 5.2));
+        ctx.strokeStyle = isSecret ? 'rgba(45, 212, 191, 0.96)' : 'rgba(251, 113, 133, 0.94)';
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
         ctx.arc(0, 0, vr, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.92)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let k = 0; k < 4; k++) {
           const a = (k * Math.PI) / 2;
-          const px = Math.cos(a) * vr * 0.82;
-          const py = Math.sin(a) * vr * 0.82;
+          const px = Math.cos(a) * vr * 0.86;
+          const py = Math.sin(a) * vr * 0.86;
           if (k === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         }
         ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.rotate(-time * (isSecret ? 6.0 : 4.2));
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, vr * 0.66, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -2536,35 +2582,60 @@ export function createGameEngine(platform) {
         }
         ctx.restore();
       } else if (fx.type === 'magic') {
-        const grow = Math.min(1, p * 3.2);
-        const R = 58 * grow;
-        const spin = time * 2.6 + p * 3.0;
+        const grow = Math.min(1, p * 3.5);
+        const R = 64 * grow;
+        const spin = time * 2.9 + p * 3.2;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
-        const pilW = 46 * grow * (1 - p * 0.25);
-        const grad = ctx.createLinearGradient(sx, fx.waterY, sx, fx.waterY - 220);
-        grad.addColorStop(0, `rgba(244, 114, 182, ${(0.46 * fade).toFixed(2)})`);
-        grad.addColorStop(0.55, `rgba(253, 224, 71, ${(0.20 * fade).toFixed(2)})`);
+        // Soft glowing sakura-gold rising rune pillar
+        const pilW = 54 * grow * (1 - p * 0.22);
+        const grad = ctx.createLinearGradient(sx, fx.waterY, sx, fx.waterY - 290);
+        grad.addColorStop(0, `rgba(244, 114, 182, ${(0.56 * fade).toFixed(2)})`);
+        grad.addColorStop(0.5, `rgba(253, 224, 71, ${(0.28 * fade).toFixed(2)})`);
         grad.addColorStop(1, 'rgba(244, 114, 182, 0)');
         ctx.fillStyle = grad;
-        ctx.fillRect(sx - pilW * 0.5, fx.waterY - 220, pilW, 220);
+        ctx.fillRect(sx - pilW * 0.5, fx.waterY - 290, pilW, 290);
 
+        // Two expanding pink-gold water shockwave rings
+        const mRing = 20 + p * 82;
+        ctx.strokeStyle = `rgba(244, 114, 182, ${(0.88 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, mRing, mRing * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.75 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY - p * 44, mRing * 0.72, mRing * 0.26, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Perspective-flattened rotating Sakura Magic Circle + 5-petal blossom!
+        ctx.save();
         ctx.translate(sx, fx.waterY);
         ctx.scale(1, 0.38);
         ctx.rotate(spin);
 
-        ctx.strokeStyle = `rgba(244, 114, 182, ${(0.92 * fade).toFixed(2)})`;
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = `rgba(244, 114, 182, ${(0.95 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.arc(0, 0, R, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * fade).toFixed(2)})`;
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(0, 0, R * 0.78, 0, Math.PI * 2);
         ctx.stroke();
+
+        // 5 glowing sakura petals inside the circle
+        ctx.fillStyle = `rgba(251, 207, 232, ${(0.45 * fade).toFixed(2)})`;
+        for (let pk = 0; pk < 5; pk++) {
+          const pa = (pk * Math.PI * 2) / 5;
+          ctx.beginPath();
+          ctx.ellipse(Math.cos(pa) * R * 0.38, Math.sin(pa) * R * 0.38, R * 0.26, R * 0.14, pa, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         for (let tri = 0; tri < 2; tri++) {
           ctx.beginPath();
@@ -2577,9 +2648,9 @@ export function createGameEngine(platform) {
           }
           ctx.closePath();
           ctx.strokeStyle = tri === 0
-            ? `rgba(251, 207, 232, ${(0.90 * fade).toFixed(2)})`
-            : `rgba(253, 224, 71, ${(0.82 * fade).toFixed(2)})`;
-          ctx.lineWidth = 2.2;
+            ? `rgba(251, 207, 232, ${(0.92 * fade).toFixed(2)})`
+            : `rgba(253, 224, 71, ${(0.86 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.4;
           ctx.stroke();
         }
 
@@ -2589,36 +2660,74 @@ export function createGameEngine(platform) {
           ctx.fillRect(Math.cos(a) * R * 0.89 - 3, Math.sin(a) * R * 0.89 - 3, 6, 6);
         }
         ctx.restore();
+
+        drawRadialGlow(sx, fx.waterY, 76 * fade + 14, `rgba(255, 241, 242, ${(0.72 * fade).toFixed(2)})`, `rgba(244, 114, 182, ${(0.32 * fade).toFixed(2)})`);
+        ctx.restore();
       } else if (fx.type === 'beam') {
         const expand = Math.min(1, p * 4.5);
-        const beamW = (44 * expand) * (0.45 + 0.55 * fade);
-        const coreW = beamW * 0.42;
+        const beamW = (52 * expand) * (0.45 + 0.55 * fade);
+        const coreW = beamW * 0.44;
+        const R = 60 * expand;
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         const bGrad = ctx.createLinearGradient(sx - beamW, 0, sx + beamW, 0);
         bGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
-        bGrad.addColorStop(0.3, `rgba(56, 189, 248, ${(0.45 * fade).toFixed(2)})`);
-        bGrad.addColorStop(0.5, `rgba(254, 240, 138, ${(0.82 * fade).toFixed(2)})`);
-        bGrad.addColorStop(0.7, `rgba(56, 189, 248, ${(0.45 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.28, `rgba(56, 189, 248, ${(0.52 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.5, `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.72, `rgba(56, 189, 248, ${(0.52 * fade).toFixed(2)})`);
         bGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
         ctx.fillStyle = bGrad;
         ctx.fillRect(sx - beamW, 0, beamW * 2, fx.waterY);
 
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.88 * fade).toFixed(2)})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * fade).toFixed(2)})`;
         ctx.fillRect(sx - coreW * 0.5, 0, coreW, fx.waterY);
 
-        drawRadialGlow(sx, fx.waterY, 72 * fade + 16, `rgba(255, 255, 255, ${(0.72 * fade).toFixed(2)})`, `rgba(253, 224, 71, ${(0.30 * fade).toFixed(2)})`);
-        const r1 = 18 + p * 84;
-        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`;
-        ctx.lineWidth = 3;
+        // Rotating Celestial Starlight Circle at the base of the sky beam!
+        ctx.save();
+        ctx.translate(sx, fx.waterY);
+        ctx.scale(1, 0.36);
+        ctx.rotate(time * 3.4);
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.0;
+        for (let sq = 0; sq < 2; sq++) {
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2 + (sq * Math.PI) / 4;
+            const px = Math.cos(a) * R * 0.82;
+            const py = Math.sin(a) * R * 0.82;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 3 Rising Starlight Rings climbing up the beam!
+        for (let ri = 0; ri < 3; ri++) {
+          const ringY = fx.waterY - p * (145 + ri * 65) - ri * 12;
+          const ringR = (26 + ri * 8) + p * 32;
+          ctx.strokeStyle = ri % 2 === 0
+            ? `rgba(254, 240, 138, ${(0.92 * fade).toFixed(2)})`
+            : `rgba(125, 211, 252, ${(0.86 * fade).toFixed(2)})`;
+          ctx.lineWidth = 3.2 - ri * 0.5;
+          ctx.beginPath();
+          ctx.ellipse(sx, ringY, ringR, ringR * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        drawRadialGlow(sx, fx.waterY, 88 * fade + 18, `rgba(255, 255, 255, ${(0.82 * fade).toFixed(2)})`, `rgba(253, 224, 71, ${(0.36 * fade).toFixed(2)})`);
+        const r1 = 20 + p * 92;
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
         ctx.ellipse(sx, fx.waterY, r1, r1 * 0.35, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.78 * fade).toFixed(2)})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(sx, fx.waterY, r1 * 0.62, r1 * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       } else if (fx.type === 'dragon') {
@@ -3439,13 +3548,23 @@ export function createGameEngine(platform) {
           },
         });
       } else if (isOnPier()) {
-        drawPixelButton('cast_btn', centerX, btnY, mainW, btnH, 'LEMPAR KAIL', {
-          fill: '#16a34a',
-          highlight: '#4ade80',
-          fontSize: 16,
-          subLabel: 'Tahan ◀ untuk ke pulau',
-          onClick: startCast,
-        });
+        if (fishing.catchCooldown > 0) {
+          drawPixelButton('cast_cooldown_btn', centerX, btnY, mainW, btnH, `★ DAPAT IKAN! (${fishing.catchCooldown.toFixed(1)}s)`, {
+            fill: '#b45309',
+            highlight: '#f59e0b',
+            fontSize: 13,
+            subLabel: 'Otomatis tersimpan ke Tas Ikan',
+            onClick: () => {},
+          });
+        } else {
+          drawPixelButton('cast_btn', centerX, btnY, mainW, btnH, 'LEMPAR KAIL', {
+            fill: '#16a34a',
+            highlight: '#4ade80',
+            fontSize: 16,
+            subLabel: 'Tahan ◀ untuk ke pulau',
+            onClick: startCast,
+          });
+        }
       } else {
         drawPixelButton('go_pier_btn', centerX, btnY, mainW, btnH, 'KE DERMAGA ▶', {
           fill: '#0284c7',
