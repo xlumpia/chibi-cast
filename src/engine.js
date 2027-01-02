@@ -169,6 +169,25 @@ export function createGameEngine(platform) {
     return Math.round(clamp(mapped, minWaterY, maxWaterY));
   }
 
+  function getSyncedFishingPhase() {
+    if (fishing.phase === 'reeling' && fishing.hooked) {
+      const ord = RARITIES[fishing.hooked.species.rarity]?.order || 1;
+      if (ord >= 7) return 'reeling_secret';
+      if (ord >= 6) return 'reeling_mythic';
+    }
+    return fishing.phase;
+  }
+
+  function isReelingPhase(ph) {
+    return ph === 'reeling' || ph === 'reeling_mythic' || ph === 'reeling_secret';
+  }
+
+  function getBossRarityFromPhase(ph) {
+    if (ph === 'reeling_secret') return 'secret';
+    if (ph === 'reeling_mythic') return 'mythic';
+    return null;
+  }
+
   // Real-time Multiplayer & Live Leaderboard Manager (auto-falls back offline if no server running)
   const net = createNetworkManager(platform, store, {
     getLocalState: () => {
@@ -177,7 +196,7 @@ export function createGameEngine(platform) {
         x: player.x,
         facing: player.facing,
         isWalking: player.isWalking,
-        fishingPhase: fishing.phase,
+        fishingPhase: getSyncedFishingPhase(),
         bobberX: syncedBob.bobberX,
         bobberY: syncedBob.bobberY,
       };
@@ -930,7 +949,7 @@ export function createGameEngine(platform) {
       x: player.x,
       facing: player.facing,
       isWalking: player.isWalking,
-      fishingPhase: fishing.phase,
+      fishingPhase: getSyncedFishingPhase(),
       bobberX: syncedBob.bobberX,
       bobberY: syncedBob.bobberY,
     });
@@ -974,19 +993,24 @@ export function createGameEngine(platform) {
         rp.happyTimer = 0;
       }
 
-      // Detect fresh cast: idle -> active OR new bobberX target while casting/waiting
+      // Detect fresh cast: idle -> casting/waiting OR new bobberX target while casting/waiting
+      // (If remote jumped straight into reeling/reeling_mythic/reeling_secret between polls, show boss reeling IMMEDIATELY!)
+      const isRpReelingNow = isReelingPhase(phase);
+      const wasRpReeling = isReelingPhase(prevPhase);
+      const rpBossRarity = getBossRarityFromPhase(phase);
+      const prevBossRarity = getBossRarityFromPhase(prevPhase);
       const startedFreshCast =
-        (prevPhase === 'idle' && phase !== 'idle') ||
+        (!isRpReelingNow && prevPhase === 'idle' && phase !== 'idle') ||
         (phase === 'casting' && prevPhase !== 'casting') ||
-        (rp._lastWaterX > 0 && Math.abs(waterX - rp._lastWaterX) > 28 && phase !== 'reeling');
+        (rp._lastWaterX > 0 && Math.abs(waterX - rp._lastWaterX) > 28 && !isRpReelingNow);
 
       if (startedFreshCast) {
         rp._castStartX = rp.displayX + rp.facing * 32;
         rp._castStartY = pierY - 36;
         rp._castAnim = 0;
         rp._landedSplash = false;
-      } else if (rp._castAnim === undefined) {
-        // Already fishing when we entered room -> place straight into water with gentle splash
+      } else if (rp._castAnim === undefined || (isRpReelingNow && !wasRpReeling)) {
+        // Already fishing or jumped directly to reeling -> place straight into water!
         rp._castAnim = 1;
         rp._landedSplash = true;
       }
@@ -1020,18 +1044,25 @@ export function createGameEngine(platform) {
             spawnBobberSplash(waterX, waterY, rpBobberId);
             spawnRipple(waterX, waterY, 36);
           }
-        } else if (phase === 'reeling' && prevPhase !== 'reeling') {
+        } else if (isRpReelingNow && (!wasRpReeling || (rpBossRarity && rpBossRarity !== prevBossRarity))) {
           rp._splashGlow = 1.0;
           if (onScreen) {
             spawnBobberSplash(waterX, waterY, rpBobberId);
             spawnRipple(waterX, waterY, 38);
+            if (rpBossRarity) {
+              const isSec = rpBossRarity === 'secret';
+              rp._bossBurstTimer = isSec ? 0.90 : 1.15;
+              spawnBossFishBurst(waterX, waterY, rpBossRarity, false);
+              platform.sfx.playBossHook?.(isSec);
+            }
           }
         }
 
-        if (phase === 'reeling') {
+        if (isRpReelingNow) {
           const pOff = rp.phaseOffset || 0;
-          rp._visBobberX = waterX + Math.sin(time * 8.5 + pOff) * 14;
-          rp._visBobberY = waterY + Math.sin(time * 19 + pOff) * 3.8;
+          const bossShakeMult = rpBossRarity === 'secret' ? 1.55 : rpBossRarity === 'mythic' ? 1.32 : 1.0;
+          rp._visBobberX = waterX + Math.sin(time * (8.5 * bossShakeMult) + pOff) * (14 * bossShakeMult);
+          rp._visBobberY = waterY + Math.sin(time * (19 * bossShakeMult) + pOff) * (3.8 * bossShakeMult);
           if (onScreen) {
             if (Math.random() < dt * 7.5) {
               const pal = getBobberPalette(rpBobberId);
@@ -1048,6 +1079,32 @@ export function createGameEngine(platform) {
               if (rp._crystalZapTimer <= 0) {
                 rp._crystalZapTimer = 2.0;
                 spawnCrystalDiagonalZap(rp._visBobberX, rp._visBobberY);
+              }
+            }
+            // Remote player Mythic / Secret continuous energy particles & rhythmic boss explosions!
+            if (rpBossRarity) {
+              const isSec = rpBossRarity === 'secret';
+              if (Math.random() < dt * (isSec ? 20 : 14)) {
+                const bossPal = isSec
+                  ? ['#2dd4bf', '#22d3ee', '#fde047', '#ffffff']
+                  : ['#fb7185', '#f43f5e', '#fde047', '#ffffff'];
+                particles.push({
+                  x: rp._visBobberX + (Math.random() * 32 - 16),
+                  y: rp._visBobberY,
+                  vx: (Math.random() * 2 - 1) * 92,
+                  vy: -60 - Math.random() * 110,
+                  size: 3 + Math.floor(Math.random() * 4),
+                  color: bossPal[Math.floor(Math.random() * bossPal.length)],
+                  life: 0.58 + Math.random() * 0.38,
+                  maxLife: 0.96,
+                  gravity: 130,
+                });
+              }
+              rp._bossBurstTimer = (rp._bossBurstTimer ?? (isSec ? 0.90 : 1.15)) - dt;
+              if (rp._bossBurstTimer <= 0) {
+                rp._bossBurstTimer = isSec ? 0.95 : 1.18;
+                spawnBossFishBurst(rp._visBobberX, rp._visBobberY, rpBossRarity, false);
+                platform.sfx.playBossPulse?.(isSec);
               }
             }
           }
@@ -1988,11 +2045,29 @@ export function createGameEngine(platform) {
         const [cIn, cOut] = getBobberGlowColors(rpBobberId, 1.35 * rp._splashGlow);
         drawRadialGlow(rbx, rby, 26 + 34 * (1 - rp._splashGlow * 0.4), cIn, cOut);
       }
-      if (rp.fishingPhase === 'bite' || rp.fishingPhase === 'reeling') {
+      const isRpReeling = isReelingPhase(rp.fishingPhase);
+      const rpBossRarity = getBossRarityFromPhase(rp.fishingPhase);
+      if (rpBossRarity) {
+        const isSec = rpBossRarity === 'secret';
+        const pilW = (isSec ? 44 : 36) + Math.sin(time * 14 + (rp.phaseOffset || 0)) * 7;
+        const pGrad = ctx.createLinearGradient(rbx - pilW, 0, rbx + pilW, 0);
+        pGrad.addColorStop(0, isSec ? 'rgba(45, 212, 191, 0)' : 'rgba(244, 63, 94, 0)');
+        pGrad.addColorStop(0.5, isSec ? 'rgba(45, 212, 191, 0.42)' : 'rgba(251, 113, 133, 0.42)');
+        pGrad.addColorStop(1, isSec ? 'rgba(45, 212, 191, 0)' : 'rgba(244, 63, 94, 0)');
+        ctx.fillStyle = pGrad;
+        ctx.fillRect(rbx - pilW, 0, pilW * 2, rby);
+        drawRadialGlow(
+          rbx,
+          rby,
+          (isSec ? 72 : 60) * pulse,
+          isSec ? 'rgba(45, 212, 191, 0.72)' : 'rgba(251, 113, 133, 0.72)',
+          'rgba(253, 224, 71, 0.25)'
+        );
+      } else if (rp.fishingPhase === 'bite' || isRpReeling) {
         const [cIn, cOut] = rpBobberId === 'classic'
           ? ['rgba(253, 224, 71, 0.44)', 'rgba(56, 189, 248, 0.15)']
           : getBobberGlowColors(rpBobberId, 1.25);
-        drawRadialGlow(rbx, rby, (rp.fishingPhase === 'reeling' ? 42 : 34) * pulse, cIn, cOut);
+        drawRadialGlow(rbx, rby, (isRpReeling ? 42 : 34) * pulse, cIn, cOut);
       } else if (rpBobberId !== 'classic') {
         const [cIn, cOut] = getBobberGlowColors(rpBobberId, 0.78);
         drawRadialGlow(rbx, rby, (rpBobberId === 'rainbow' ? 34 : 26) * pulse, cIn, cOut);
@@ -2504,7 +2579,8 @@ export function createGameEngine(platform) {
       if (rx < -90 || rx > width + 90) continue;
 
       const isRpHappy = rp.happyTimer > 0;
-      const isRpReeling = rp.fishingPhase === 'reeling';
+      const isRpReeling = isReelingPhase(rp.fishingPhase);
+      const rpBossRarity = getBossRarityFromPhase(rp.fishingPhase);
       const isRpBite = rp.fishingPhase === 'bite';
       const isRpCasting = (rp.fishingPhase === 'casting' && (rp._castAnim ?? 1) < 1) || isRpBite;
       const isRpMoving = rp.isWalking || Math.abs(rp.x - rp.displayX) > 2.5;
@@ -2520,8 +2596,9 @@ export function createGameEngine(platform) {
                 ? PLAYER_FRAMES.IDLE_2
                 : PLAYER_FRAMES.IDLE_1;
 
-      const rpReelShakeY = isRpReeling ? Math.round(Math.sin(time * 22 + rp.phaseOffset) * 2.4) : 0;
-      const rpReelShakeX = isRpReeling ? Math.round(Math.cos(time * 20 + rp.phaseOffset) * 1.4) : 0;
+      const bossShakeBoost = rpBossRarity === 'secret' ? 1.85 : rpBossRarity === 'mythic' ? 1.5 : 1.0;
+      const rpReelShakeY = isRpReeling ? Math.round(Math.sin(time * 22 + rp.phaseOffset) * 2.4 * bossShakeBoost) : 0;
+      const rpReelShakeX = isRpReeling ? Math.round(Math.cos(time * 20 + rp.phaseOffset) * 1.4 * bossShakeBoost) : 0;
       const rpBob = isRpHappy
         ? -Math.abs(Math.round(Math.sin(time * 9) * 7))
         : isRpMoving
@@ -2571,8 +2648,14 @@ export function createGameEngine(platform) {
           const rbx = Math.round((rp._visBobberX ?? fallbackWaterX) - camX);
           const rby = Math.round(rp._visBobberY ?? fallbackWaterY);
           const rpBobberId = rp.bobberId || 'classic';
-          ctx.strokeStyle = isRpReeling ? '#fde047' : 'rgba(248, 250, 252, 0.78)';
-          ctx.lineWidth = isRpReeling ? 2.1 : 1.5;
+          ctx.strokeStyle = rpBossRarity === 'secret'
+            ? '#2dd4bf'
+            : rpBossRarity === 'mythic'
+              ? '#fb7185'
+              : isRpReeling
+                ? '#fde047'
+                : 'rgba(248, 250, 252, 0.78)';
+          ctx.lineWidth = rpBossRarity ? 2.8 : isRpReeling ? 2.1 : 1.5;
           ctx.beginPath();
           ctx.moveTo(rpRod.tipX, rpRod.tipY);
           ctx.quadraticCurveTo((rpRod.tipX + rbx) * 0.5, Math.max(rpRod.tipY, rby) - (isRpReeling ? 4 : 20), rbx, rby);
