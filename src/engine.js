@@ -9,6 +9,8 @@ import {
   RODS,
   ROD_SKINS,
   COSMIC_CRAFT_RECIPE,
+  DAILY_ALL_BONUS,
+  DAILY_LOGIN_REWARDS,
   ISLANDS,
   CHARACTER_SKINS,
   PETS,
@@ -63,7 +65,8 @@ export function createGameEngine(platform) {
   let pendingName = '';
   let leaderboardTab = 'global';
   let shopTab = 'rods'; // 'rods' | 'skins' | 'pets' | 'event'
-  let collectionTab = store.state.currentIslandId || 'chibi'; // 'chibi' | 'rawa' | 'sakura'
+  let collectionTab = store.state.currentIslandId || 'chibi'; // 'chibi' | 'rawa' | 'sakura' | 'goa'
+  let missionTab = 'daily'; // 'daily' | 'login' | 'milestone'
   let inspectedPlayer = null;
   let remotePlayerHotspots = [];
   let modalScroll = 0;
@@ -3670,6 +3673,34 @@ export function createGameEngine(platform) {
       ctx.fillStyle = '#fef08a';
       ctx.fillText(`★ PESTA HOKI 2x (${party.host}) • ${mm}:${ss} ★`, width / 2, by + 11);
     }
+
+    // Daily Missions & Rewards Button (with live red claimable badge!)
+    if (!chatPanelOpen && !activeModal && fishing.phase !== 'reeling') {
+      const claimable = store.getClaimableMissionCount();
+      const misiY = party.active ? (barY + 56) : (barY + 28);
+      const misiW = 86;
+      const misiH = 25;
+      drawPixelButton('open_missions_btn', pad, misiY, misiW, misiH, '📋 MISI', {
+        fill: claimable > 0 ? '#b45309' : '#1e293b',
+        highlight: claimable > 0 ? '#fbbf24' : '#475569',
+        fontSize: 10,
+        onClick: () => {
+          if (activeModal || fishing.phase === 'reeling') return;
+          platform.sfx.playClick();
+          activeModal = 'missions';
+          modalScroll = 0;
+        },
+      });
+      if (claimable > 0) {
+        const bTxt = claimable > 9 ? '9+' : String(claimable);
+        drawPixelBox(pad + misiW - 14, misiY - 5, 18, 14, '#dc2626', '#0f172a');
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 8px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(bTxt, pad + misiW - 5, misiY + 2);
+      }
+    }
   }
 
   function drawRoomChatPanel(width, height) {
@@ -4970,18 +5001,29 @@ export function createGameEngine(platform) {
 
     // Room Luck Party Card
     const party = net.getRoomParty();
-    const partyH = 128;
+    const dailySnap = store.getDailyQuestSnapshot();
+    const partyH = 144;
     if (ey + partyH >= listTop && ey <= listTop + listH) {
       drawPixelBox(mx + 12, ey, mw - 24, partyH, '#3b0764', '#fde047');
       ctx.textAlign = 'left';
       ctx.fillStyle = '#fde047';
       ctx.font = `bold 13px ${FONT_FAMILY}`;
-      ctx.fillText(`★ ${PARTY_EVENT.name}`, mx + 22, ey + 22);
+      ctx.fillText(`★ ${PARTY_EVENT.name}`, mx + 22, ey + 20);
 
       ctx.fillStyle = '#f3e8ff';
       ctx.font = `10px ${FONT_FAMILY}`;
-      ctx.fillText('Gandakan 2x peluang Epik, Legenda, Mitos', mx + 22, ey + 42);
-      ctx.fillText('& SECRET untuk SEMUA player di server (3 mnt)!', mx + 22, ey + 57);
+      ctx.fillText('Gandakan 2x peluang Epik, Legenda, Mitos', mx + 22, ey + 38);
+      ctx.fillText('& SECRET untuk SEMUA player di server (3 mnt)!', mx + 22, ey + 52);
+
+      ctx.fillStyle = dailySnap.partyBonusClaimed ? '#94a3b8' : '#4ade80';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.fillText(
+        dailySnap.partyBonusClaimed
+          ? '✓ Bonus Harian +1 Kristal Emas sudah diambil hari ini'
+          : '✦ Bonus Traktir Harian: +1 Kristal Emas (1x/hari)!',
+        mx + 22,
+        ey + 69
+      );
 
       ctx.fillStyle = party.active ? '#4ade80' : '#fbbf24';
       ctx.font = `bold 10px ${FONT_FAMILY}`;
@@ -4990,13 +5032,13 @@ export function createGameEngine(platform) {
           ? `● AKTIF (${party.host}) — Tambah +3 mnt lagi!`
           : `Biaya Traktir: ${formatNum(PARTY_EVENT.cost)} Koin`,
         mx + 22,
-        ey + 78
+        ey + 87
       );
 
-      const partyBtnY = ey + 90;
-      if (partyBtnY >= listTop - 6 && partyBtnY + 30 <= listTop + listH + 6) {
+      const partyBtnY = ey + 102;
+      if (partyBtnY >= listTop - 6 && partyBtnY + 30 <= listTop + listH + 8) {
         const canParty = store.state.coins >= PARTY_EVENT.cost;
-        drawPixelButton('start_party_btn', mx + 22, partyBtnY, mw - 44, 30, `★ TRAKTIR ROOM (${formatNum(PARTY_EVENT.cost)} KOIN)`, {
+        drawPixelButton('start_party_btn', mx + 22, partyBtnY, mw - 44, 32, `★ TRAKTIR ROOM (${formatNum(PARTY_EVENT.cost)} KOIN)`, {
           fill: canParty ? '#d97706' : '#475569',
           highlight: canParty ? '#fde047' : '#64748b',
           fontSize: 11,
@@ -5006,12 +5048,16 @@ export function createGameEngine(platform) {
               addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
               return;
             }
+            const gotBonusCrystal = store.grantPartyDailyCrystalBonus();
             net.startRoomParty(PARTY_EVENT.durationSec);
             activeModal = null;
             player.happyTimer = 2.0;
             spawnCelebration(player.x, height * 0.42, '#fde047');
             platform.sfx.playCatch(true);
             addFloatText(width / 2, height * 0.34, '★ PESTA HOKI 2x DIMULAI!! ★', '#fde047');
+            if (gotBonusCrystal) {
+              addFloatText(width / 2, height * 0.27, '✦ BONUS HARIAN: +1 KRISTAL EMAS!', '#fde047');
+            }
           },
         });
       }
@@ -6228,6 +6274,367 @@ export function createGameEngine(platform) {
     });
   }
 
+  function getResetCountdownText() {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+    const diffSec = Math.max(0, Math.floor((midnight.getTime() - now.getTime()) / 1000));
+    const h = String(Math.floor(diffSec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
+    return `${h}j ${m}m`;
+  }
+
+  function drawMissionsModal(width, height) {
+    const snap = store.getDailyQuestSnapshot();
+    const goldSp = store.getSpeciesById('kristal_emas');
+    const tabAccent = missionTab === 'login' ? '#38bdf8' : missionTab === 'milestone' ? '#c084fc' : '#fbbf24';
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, '📋 MISI & KRISTAL EMAS', tabAccent);
+
+    // Compact Kristal Emas progress strip at top
+    drawPixelBox(mx + 12, contentY, mw - 24, 28, '#1e293b', '#f59e0b');
+    sprites.drawFish(ctx, goldSp, mx + 28, contentY + 14, 24, 20);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0} / ${COSMIC_CRAFT_RECIPE.goldCrystals}`, mx + 44, contentY + 14);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `9px ${FONT_FAMILY}`;
+    ctx.fillText(`Reset: ${getResetCountdownText()}`, mx + mw - 20, contentY + 14);
+
+    // 3 Mission Tabs with individual claimable counts
+    const dailyClaimable = snap.quests.filter((q) => q.canClaim).length + (snap.canClaimAllBonus ? 1 : 0);
+    const loginClaimable = snap.loginClaimedToday ? 0 : 1;
+    const mileClaimable = snap.milestones.filter((m) => m.canClaim).length;
+    const mTabs = [
+      { id: 'daily',     label: 'HARIAN',   cnt: dailyClaimable, col: '#d97706', hi: '#fbbf24' },
+      { id: 'login',     label: 'LOGIN 7H', cnt: loginClaimable, col: '#0284c7', hi: '#38bdf8' },
+      { id: 'milestone', label: 'INDEX',    cnt: mileClaimable,  col: '#7c3aed', hi: '#c084fc' },
+    ];
+    const tabY = contentY + 34;
+    const tGap = 6;
+    const tW = Math.floor((mw - 24 - tGap * 2) / 3);
+    mTabs.forEach((t, i) => {
+      const tx = mx + 12 + i * (tW + tGap);
+      drawPixelButton(`misitab_${t.id}`, tx, tabY, tW, 28, t.cnt > 0 ? `${t.label} (${t.cnt})` : t.label, {
+        fill: missionTab === t.id ? t.col : '#1e293b',
+        highlight: missionTab === t.id ? t.hi : '#334155',
+        fontSize: 9,
+        onClick: () => {
+          platform.sfx.playClick();
+          missionTab = t.id;
+          modalScroll = 0;
+        },
+      });
+    });
+
+    const bodyY = tabY + 36;
+    const bodyH = contentH - 72;
+
+    if (missionTab === 'daily') {
+      const bonusH = 74;
+      const rowH = 74;
+      const totalH = bonusH + 10 + snap.quests.length * (rowH + 8) + 42;
+      modalMaxScroll = Math.max(0, totalH - bodyH);
+      modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 8, bodyY, mw - 16, bodyH);
+      ctx.clip();
+
+      let cy = bodyY - modalScroll;
+
+      // 1. Bonus 5/5 Daily Chest Card
+      drawPixelBox(mx + 12, cy, mw - 24, bonusH, snap.allBonusClaimed ? '#14532d' : '#3b0764', snap.canClaimAllBonus ? '#fde047' : '#a855f7');
+      sprites.drawFish(ctx, goldSp, mx + 36, cy + 36, 40, 32);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(`★ ${DAILY_ALL_BONUS.title}`, mx + 62, cy + 18);
+      ctx.fillStyle = '#e9d5ff';
+      ctx.font = `9px ${FONT_FAMILY}`;
+      ctx.fillText(`Selesai: ${snap.claimedCount}/${snap.quests.length} Misi Hari Ini`, mx + 62, cy + 36);
+      ctx.fillStyle = '#4ade80';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      ctx.fillText(`+${DAILY_ALL_BONUS.goldCrystals} Kristal Emas  •  +${formatNum(DAILY_ALL_BONUS.coins)} K`, mx + 62, cy + 54);
+
+      if (cy + 18 >= bodyY - 8 && cy + 54 <= bodyY + bodyH + 8) {
+        drawPixelButton(
+          'claim_daily_all',
+          mx + mw - 94,
+          cy + 20,
+          74,
+          34,
+          snap.allBonusClaimed ? 'DIKLAIM' : snap.canClaimAllBonus ? 'KLAIM!' : `${snap.claimedCount}/${snap.quests.length}`,
+          {
+            fill: snap.allBonusClaimed ? '#15803d' : snap.canClaimAllBonus ? '#16a34a' : '#475569',
+            highlight: snap.allBonusClaimed ? '#4ade80' : snap.canClaimAllBonus ? '#4ade80' : '#64748b',
+            fontSize: 10,
+            onClick: () => {
+              const res = store.claimDailyAllBonus();
+              if (res.ok) {
+                platform.sfx.playCatch(true);
+                addFloatText(width / 2, height * 0.26, `+${DAILY_ALL_BONUS.goldCrystals} KRISTAL EMAS & +${formatNum(DAILY_ALL_BONUS.coins)} K!`, '#fde047');
+              } else {
+                platform.sfx.playFail();
+              }
+            },
+          }
+        );
+      }
+      cy += bonusH + 10;
+
+      // 2. 5 Daily Quest Cards
+      snap.quests.forEach((q) => {
+        const ry = cy;
+        cy += rowH + 8;
+        if (ry + rowH < bodyY || ry > bodyY + bodyH) return;
+
+        drawPixelBox(mx + 12, ry, mw - 24, rowH, q.isClaimed ? '#0f172a' : '#1e293b', q.canClaim ? '#4ade80' : q.isClaimed ? '#334155' : '#475569');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = q.isClaimed ? '#94a3b8' : '#ffffff';
+        ctx.font = `bold 11px ${FONT_FAMILY}`;
+        ctx.fillText(q.title, mx + 22, ry + 16);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `9px ${FONT_FAMILY}`;
+        ctx.fillText(q.desc, mx + 22, ry + 32);
+
+        // Progress bar
+        const pbW = mw - 134;
+        const pbY = ry + 43;
+        drawPixelBox(mx + 22, pbY, pbW, 12, '#0f172a', '#334155');
+        ctx.fillStyle = q.isClaimed ? '#15803d' : q.canClaim ? '#22c55e' : '#38bdf8';
+        ctx.fillRect(mx + 22, pbY, Math.round(pbW * clamp(q.current / q.target, 0, 1)), 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 8px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`${q.current} / ${q.target}`, mx + 22 + pbW / 2, pbY + 6);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#fde047';
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.fillText(`Hadiah: +${q.goldCrystals} Kristal Emas • +${formatNum(q.coins)} K`, mx + 22, ry + 64);
+
+        if (ry + 18 >= bodyY - 8 && ry + 54 <= bodyY + bodyH + 8) {
+          drawPixelButton(
+            `claim_dq_${q.id}`,
+            mx + mw - 94,
+            ry + 20,
+            74,
+            34,
+            q.isClaimed ? 'SELESAI' : q.canClaim ? 'KLAIM!' : 'BELUM',
+            {
+              fill: q.isClaimed ? '#334155' : q.canClaim ? '#16a34a' : '#475569',
+              highlight: q.isClaimed ? '#475569' : q.canClaim ? '#4ade80' : '#64748b',
+              fontSize: 10,
+              onClick: () => {
+                const res = store.claimDailyQuest(q.id);
+                if (res.ok) {
+                  platform.sfx.playCoin();
+                  addFloatText(width / 2, height * 0.26, `+${q.goldCrystals} KRISTAL EMAS • +${formatNum(q.coins)} K!`, '#fde047');
+                } else {
+                  platform.sfx.playFail();
+                }
+              },
+            }
+          );
+        }
+      });
+
+      // Tip footer about Luck Party daily bonus
+      ctx.textAlign = 'center';
+      ctx.fillStyle = snap.partyBonusClaimed ? '#64748b' : '#c084fc';
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.fillText(
+        snap.partyBonusClaimed
+          ? '✓ Bonus Traktir Pesta Hoki (+1 Kristal) sudah diambil hari ini!'
+          : '💡 Tip: Traktir Pesta Hoki 2x juga memberi +1 Kristal Emas (1x/hari)!',
+        mx + mw / 2,
+        cy + 14
+      );
+      ctx.restore();
+    } else if (missionTab === 'login') {
+      modalMaxScroll = 0;
+      modalScroll = 0;
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(`ABSEN HARIAN 7 HARI • Streak: ${snap.loginStreak} Hari`, mx + mw / 2, bodyY + 12);
+
+      // Days 1..6 in 3x2 grid, Day 7 grand banner below!
+      const gap = 8;
+      const cardW = Math.floor((mw - 24 - gap * 2) / 3);
+      const cardH = 74;
+      const gridTop = bodyY + 26;
+
+      DAILY_LOGIN_REWARDS.slice(0, 6).forEach((rw, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const cx = mx + 12 + col * (cardW + gap);
+        const cy = gridTop + row * (cardH + gap);
+        const isPast = snap.loginClaimedToday ? rw.day <= snap.loginStreak : rw.day < snap.nextLoginDay;
+        const isToday = !snap.loginClaimedToday && rw.day === snap.nextLoginDay;
+
+        drawPixelBox(cx, cy, cardW, cardH, isToday ? '#172554' : isPast ? '#0f172a' : '#1e293b', isToday ? '#fde047' : isPast ? '#22c55e' : '#334155');
+        ctx.fillStyle = isToday ? '#fde047' : isPast ? '#4ade80' : '#94a3b8';
+        ctx.font = `bold 10px ${FONT_FAMILY}`;
+        ctx.fillText(`HARI ${rw.day}`, cx + cardW / 2, cy + 14);
+
+        if (rw.goldCrystals > 0) {
+          sprites.drawFish(ctx, goldSp, cx + cardW / 2, cy + 38, 30, 24);
+          ctx.fillStyle = '#fde047';
+          ctx.font = `bold 9px ${FONT_FAMILY}`;
+          ctx.fillText(`+${rw.goldCrystals} Kristal`, cx + cardW / 2, cy + 56);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = `8px ${FONT_FAMILY}`;
+          ctx.fillText(`+${formatNum(rw.coins)} K`, cx + cardW / 2, cy + 66);
+        } else {
+          sprites.drawPixelSprite(ctx, sprites.getIconSprite('coin', '#f59e0b'), cx + cardW / 2 - 8, cy + 28, 2.2);
+          ctx.fillStyle = '#fde047';
+          ctx.font = `bold 10px ${FONT_FAMILY}`;
+          ctx.fillText(`+${formatNum(rw.coins)} K`, cx + cardW / 2, cy + 58);
+        }
+        if (isPast) {
+          ctx.fillStyle = '#4ade80';
+          ctx.font = `bold 9px ${FONT_FAMILY}`;
+          ctx.fillText('✓', cx + cardW - 12, cy + 14);
+        }
+      });
+
+      // Day 7 Grand Reward Card
+      const d7 = DAILY_LOGIN_REWARDS[6];
+      const d7Y = gridTop + 2 * (cardH + gap);
+      const d7Past = snap.loginClaimedToday && snap.loginStreak >= 7;
+      const d7Today = !snap.loginClaimedToday && snap.nextLoginDay === 7;
+      drawPixelBox(mx + 12, d7Y, mw - 24, 68, d7Today ? '#3b0764' : '#1e293b', d7Today ? '#fde047' : '#a855f7');
+      sprites.drawFish(ctx, goldSp, mx + 42, d7Y + 34, 44, 34);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText('★ HARI 7 — HADIAH UTAMA!', mx + 72, d7Y + 22);
+      ctx.fillStyle = '#4ade80';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(`+${d7.goldCrystals} Kristal Emas  •  +${formatNum(d7.coins)} Koin`, mx + 72, d7Y + 44);
+      if (d7Past) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#4ade80';
+        ctx.fillText('✓ DIKLAIM', mx + mw - 22, d7Y + 34);
+      }
+
+      const claimBtnY = d7Y + 80;
+      drawPixelButton(
+        'claim_daily_login_btn',
+        mx + 18,
+        claimBtnY,
+        mw - 36,
+        44,
+        snap.loginClaimedToday ? '✓ SUDAH ABSEN HARI INI (KEMBALI BESOK)' : `★ KLAIM ABSEN HARI ${snap.nextLoginDay}!`,
+        {
+          fill: snap.loginClaimedToday ? '#334155' : '#16a34a',
+          highlight: snap.loginClaimedToday ? '#475569' : '#4ade80',
+          fontSize: snap.loginClaimedToday ? 10 : 12,
+          onClick: () => {
+            const res = store.claimDailyLogin();
+            if (res.ok) {
+              platform.sfx.playCatch(res.reward.goldCrystals > 0);
+              const bonusTxt = res.reward.goldCrystals > 0
+                ? `+${res.reward.goldCrystals} KRISTAL EMAS & +${formatNum(res.reward.coins)} K!`
+                : `+${formatNum(res.reward.coins)} KOIN!`;
+              addFloatText(width / 2, height * 0.26, `ABSEN HARI ${res.day}: ${bonusTxt}`, '#fde047');
+            } else {
+              platform.sfx.playFail();
+            }
+          },
+        }
+      );
+    } else {
+      // Tab 3: Collection Index Milestones (One-Time Gold Crystal Rewards!)
+      const rowH = 82;
+      modalMaxScroll = Math.max(0, snap.milestones.length * (rowH + 8) + 28 - bodyH);
+      modalScroll = clamp(modalScroll, 0, modalMaxScroll);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx + 8, bodyY, mw - 16, bodyH);
+      ctx.clip();
+
+      let cy = bodyY - modalScroll;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#e9d5ff';
+      ctx.font = `bold 10px ${FONT_FAMILY}`;
+      const prog = store.getCollectionProgress();
+      ctx.fillText(`Lengkapi Index Ikan Semua Pulau (${prog.discovered}/${prog.total} Spesies)`, mx + mw / 2, cy + 10);
+      cy += 24;
+
+      snap.milestones.forEach((m) => {
+        const ry = cy;
+        cy += rowH + 8;
+        if (ry + rowH < bodyY || ry > bodyY + bodyH) return;
+
+        drawPixelBox(mx + 12, ry, mw - 24, rowH, m.isClaimed ? '#0f172a' : '#1e293b', m.canClaim ? '#4ade80' : m.isClaimed ? '#334155' : '#6366f1');
+        sprites.drawFish(ctx, goldSp, mx + 36, ry + 40, 38, 30);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = m.isClaimed ? '#94a3b8' : '#ffffff';
+        ctx.font = `bold 11px ${FONT_FAMILY}`;
+        ctx.fillText(m.title, mx + 62, ry + 16);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `9px ${FONT_FAMILY}`;
+        ctx.fillText(m.desc, mx + 62, ry + 32);
+
+        const pbW = mw - 174;
+        const pbY = ry + 44;
+        drawPixelBox(mx + 62, pbY, pbW, 12, '#0f172a', '#334155');
+        ctx.fillStyle = m.isClaimed ? '#15803d' : m.canClaim ? '#22c55e' : '#a855f7';
+        ctx.fillRect(mx + 62, pbY, Math.round(pbW * clamp(m.current / m.target, 0, 1)), 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 8px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`${m.current} / ${m.target}`, mx + 62 + pbW / 2, pbY + 6);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#fde047';
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.fillText(`+${m.goldCrystals} Kristal Emas • +${formatNum(m.coins)} K`, mx + 62, ry + 68);
+
+        if (ry + 22 >= bodyY - 8 && ry + 58 <= bodyY + bodyH + 8) {
+          drawPixelButton(
+            `claim_ms_${m.id}`,
+            mx + mw - 94,
+            ry + 24,
+            74,
+            34,
+            m.isClaimed ? 'DIKLAIM' : m.canClaim ? 'KLAIM!' : `${m.current}/${m.target}`,
+            {
+              fill: m.isClaimed ? '#334155' : m.canClaim ? '#16a34a' : '#475569',
+              highlight: m.isClaimed ? '#475569' : m.canClaim ? '#4ade80' : '#64748b',
+              fontSize: 10,
+              onClick: () => {
+                const res = store.claimCollectionMilestone(m.id);
+                if (res.ok) {
+                  platform.sfx.playCatch(true);
+                  addFloatText(width / 2, height * 0.26, `MILESTONE: +${m.goldCrystals} KRISTAL EMAS & +${formatNum(m.coins)} K!`, '#fde047');
+                } else {
+                  platform.sfx.playFail();
+                }
+              },
+            }
+          );
+        }
+      });
+
+      ctx.restore();
+    }
+  }
+
   function render() {
     const { width, height, pixelRatio } = platform.getSize();
     buttons = [];
@@ -6251,6 +6658,8 @@ export function createGameEngine(platform) {
       drawInstallPromptModal(width, height);
     } else if (activeModal === 'altar') {
       drawAltarModal(width, height);
+    } else if (activeModal === 'missions') {
+      drawMissionsModal(width, height);
     } else if (activeModal === 'profile') {
       drawProfileModal(width, height);
     } else if (activeModal === 'playerInfo') {

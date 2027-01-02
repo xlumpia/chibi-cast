@@ -8,6 +8,11 @@ import {
   ROD_SKINS,
   ROD_RARITY_RATES,
   COSMIC_CRAFT_RECIPE,
+  DAILY_QUESTS,
+  DAILY_ALL_BONUS,
+  DAILY_LOGIN_REWARDS,
+  COLLECTION_MILESTONES,
+  RARITIES,
   ISLANDS,
   CHARACTER_SKINS,
   PETS,
@@ -17,6 +22,30 @@ import {
 } from './data.js';
 
 const SAVE_KEY = 'chibi_fishing_save_v1';
+
+function getLocalDateKey(offsetDays = 0) {
+  const d = new Date();
+  if (offsetDays) d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function createFreshDailyState(dateKey) {
+  return {
+    date: dateKey || getLocalDateKey(),
+    progress: {
+      catch_any: 0,
+      catch_epic_plus: 0,
+      catch_mythic_plus: 0,
+      catch_heavy_40: 0,
+    },
+    claimed: [],
+    allBonusClaimed: false,
+    partyBonusClaimed: false,
+  };
+}
 
 function createDefaultState() {
   return {
@@ -43,6 +72,9 @@ function createDefaultState() {
     friends: [], // { id, name, characterId, addedAt }
     bucket: [], // { uid, speciesId, kg, coins, points, caughtAt, favorite }
     collection: {}, // { [speciesId]: { count, maxKg, firstCaughtAt } }
+    dailyQuests: createFreshDailyState(),
+    loginStreak: { streak: 0, lastClaimDate: '' },
+    claimedMilestones: [],
   };
 }
 
@@ -79,9 +111,34 @@ export function createGameState(platform) {
   state.goldCrystals = Math.max(0, Math.floor(Number(state.goldCrystals) || 0));
   state.blueRunes = Math.max(0, Math.floor(Number(state.blueRunes) || 0));
   if (!state.collection || typeof state.collection !== 'object') state.collection = {};
+  if (!state.dailyQuests || typeof state.dailyQuests !== 'object') state.dailyQuests = createFreshDailyState();
+  if (!state.dailyQuests.progress || typeof state.dailyQuests.progress !== 'object') {
+    state.dailyQuests.progress = createFreshDailyState().progress;
+  }
+  if (!Array.isArray(state.dailyQuests.claimed)) state.dailyQuests.claimed = [];
+  if (!state.loginStreak || typeof state.loginStreak !== 'object') state.loginStreak = { streak: 0, lastClaimDate: '' };
+  if (!Array.isArray(state.claimedMilestones)) state.claimedMilestones = [];
   if (state.heldFishUid && !state.bucket.some((b) => b.uid === state.heldFishUid)) {
     state.heldFishUid = null;
   }
+
+  function ensureDailyReset(shouldSave = false) {
+    const today = getLocalDateKey();
+    let changed = false;
+    if (!state.dailyQuests || state.dailyQuests.date !== today) {
+      state.dailyQuests = createFreshDailyState(today);
+      changed = true;
+    }
+    const last = state.loginStreak?.lastClaimDate || '';
+    const yesterday = getLocalDateKey(-1);
+    if (last && last !== today && last !== yesterday && state.loginStreak.streak > 0) {
+      state.loginStreak.streak = 0;
+      changed = true;
+    }
+    if (changed && shouldSave) save();
+    return today;
+  }
+  ensureDailyReset(false);
 
   function save() {
     platform.saveJSON(SAVE_KEY, state);
@@ -183,9 +240,18 @@ export function createGameState(platform) {
   }
 
   function recordCatch(caught) {
+    ensureDailyReset(false);
     const { species, kg, coins, points } = caught;
     state.points += points;
     state.totalCaught += 1;
+
+    // Track Daily Quest progress automatically!
+    const dp = state.dailyQuests.progress;
+    const rarOrder = (RARITIES[species.rarity] && RARITIES[species.rarity].order) || 1;
+    dp.catch_any = (dp.catch_any || 0) + 1;
+    if (rarOrder >= 4) dp.catch_epic_plus = (dp.catch_epic_plus || 0) + 1;
+    if (rarOrder >= 6) dp.catch_mythic_plus = (dp.catch_mythic_plus || 0) + 1;
+    if (!species.isMaterial && kg >= 40) dp.catch_heavy_40 = (dp.catch_heavy_40 || 0) + 1;
 
     const prev = state.collection[species.id];
     const isNew = !prev;
@@ -486,6 +552,120 @@ export function createGameState(platform) {
     return { discovered, total: FISH_SPECIES.length };
   }
 
+  function getDailyQuestSnapshot() {
+    const today = ensureDailyReset(false);
+    const prog = state.dailyQuests.progress || {};
+    const claimed = state.dailyQuests.claimed || [];
+    const quests = DAILY_QUESTS.map((q) => {
+      const val = Math.min(q.target, Number(prog[q.statKey]) || 0);
+      const isClaimed = claimed.includes(q.id);
+      const canClaim = !isClaimed && val >= q.target;
+      return { ...q, current: val, isClaimed, canClaim };
+    });
+    const claimedCount = quests.filter((q) => q.isClaimed).length;
+    const allBonusClaimed = Boolean(state.dailyQuests.allBonusClaimed);
+    const canClaimAllBonus = !allBonusClaimed && claimedCount >= DAILY_QUESTS.length;
+
+    const loginClaimedToday = state.loginStreak.lastClaimDate === today;
+    const nextDayIdx = loginClaimedToday
+      ? Math.max(1, state.loginStreak.streak)
+      : ((state.loginStreak.streak % 7) + 1);
+
+    const discovered = Object.keys(state.collection).length;
+    const milestones = COLLECTION_MILESTONES.map((m) => {
+      const isClaimed = state.claimedMilestones.includes(m.id);
+      const current = Math.min(m.target, discovered);
+      const canClaim = !isClaimed && discovered >= m.target;
+      return { ...m, current, isClaimed, canClaim };
+    });
+
+    return {
+      today,
+      quests,
+      claimedCount,
+      allBonusClaimed,
+      canClaimAllBonus,
+      partyBonusClaimed: Boolean(state.dailyQuests.partyBonusClaimed),
+      loginStreak: state.loginStreak.streak || 0,
+      loginClaimedToday,
+      nextLoginDay: nextDayIdx,
+      milestones,
+    };
+  }
+
+  function getClaimableMissionCount() {
+    const snap = getDailyQuestSnapshot();
+    let count = 0;
+    for (const q of snap.quests) if (q.canClaim) count++;
+    if (snap.canClaimAllBonus) count++;
+    if (!snap.loginClaimedToday) count++;
+    for (const m of snap.milestones) if (m.canClaim) count++;
+    return count;
+  }
+
+  function claimDailyQuest(questId) {
+    ensureDailyReset(false);
+    const q = DAILY_QUESTS.find((item) => item.id === questId);
+    if (!q) return { ok: false, reason: 'invalid' };
+    if (state.dailyQuests.claimed.includes(questId)) return { ok: false, reason: 'claimed' };
+    const val = Number(state.dailyQuests.progress[q.statKey]) || 0;
+    if (val < q.target) return { ok: false, reason: 'incomplete' };
+
+    state.dailyQuests.claimed.push(questId);
+    state.coins += q.coins || 0;
+    state.goldCrystals += q.goldCrystals || 0;
+    save();
+    return { ok: true, quest: q };
+  }
+
+  function claimDailyAllBonus() {
+    ensureDailyReset(false);
+    if (state.dailyQuests.allBonusClaimed) return { ok: false, reason: 'claimed' };
+    if (state.dailyQuests.claimed.length < DAILY_QUESTS.length) return { ok: false, reason: 'incomplete' };
+
+    state.dailyQuests.allBonusClaimed = true;
+    state.coins += DAILY_ALL_BONUS.coins;
+    state.goldCrystals += DAILY_ALL_BONUS.goldCrystals;
+    save();
+    return { ok: true, bonus: DAILY_ALL_BONUS };
+  }
+
+  function claimDailyLogin() {
+    const today = ensureDailyReset(false);
+    if (state.loginStreak.lastClaimDate === today) return { ok: false, reason: 'claimed' };
+    const nextDay = (state.loginStreak.streak % 7) + 1;
+    const reward = DAILY_LOGIN_REWARDS[nextDay - 1] || DAILY_LOGIN_REWARDS[0];
+    state.loginStreak.streak = nextDay;
+    state.loginStreak.lastClaimDate = today;
+    state.coins += reward.coins || 0;
+    state.goldCrystals += reward.goldCrystals || 0;
+    save();
+    return { ok: true, day: nextDay, reward };
+  }
+
+  function claimCollectionMilestone(milestoneId) {
+    const m = COLLECTION_MILESTONES.find((item) => item.id === milestoneId);
+    if (!m) return { ok: false, reason: 'invalid' };
+    if (state.claimedMilestones.includes(milestoneId)) return { ok: false, reason: 'claimed' };
+    const discovered = Object.keys(state.collection).length;
+    if (discovered < m.target) return { ok: false, reason: 'incomplete' };
+
+    state.claimedMilestones.push(milestoneId);
+    state.coins += m.coins || 0;
+    state.goldCrystals += m.goldCrystals || 0;
+    save();
+    return { ok: true, milestone: m };
+  }
+
+  function grantPartyDailyCrystalBonus() {
+    ensureDailyReset(false);
+    if (state.dailyQuests.partyBonusClaimed) return false;
+    state.dailyQuests.partyBonusClaimed = true;
+    state.goldCrystals += 1;
+    save();
+    return true;
+  }
+
   function getFriends() {
     return state.friends;
   }
@@ -574,6 +754,13 @@ export function createGameState(platform) {
     unlockOrTravelIsland,
     spendCoinsForParty,
     getCollectionProgress,
+    getDailyQuestSnapshot,
+    getClaimableMissionCount,
+    claimDailyQuest,
+    claimDailyAllBonus,
+    claimDailyLogin,
+    claimCollectionMilestone,
+    grantPartyDailyCrystalBonus,
     getFriends,
     isFriend,
     toggleFriend,

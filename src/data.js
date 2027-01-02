@@ -32,6 +32,78 @@ export const COSMIC_CRAFT_RECIPE = {
   blueRunes: 2,
 };
 
+export const DAILY_QUESTS = [
+  {
+    id: 'catch_25',
+    title: 'Pemanasan Dermaga',
+    desc: 'Pancing 25 ikan apa saja hari ini',
+    statKey: 'catch_any',
+    target: 25,
+    goldCrystals: 1,
+    coins: 500,
+  },
+  {
+    id: 'catch_100',
+    title: 'Pemancing Tekun',
+    desc: 'Pancing 100 ikan hari ini',
+    statKey: 'catch_any',
+    target: 100,
+    goldCrystals: 2,
+    coins: 1500,
+  },
+  {
+    id: 'catch_epic_8',
+    title: 'Kolektor Ikan Langka',
+    desc: 'Tangkap 8 ikan Epik atau lebih tinggi',
+    statKey: 'catch_epic_plus',
+    target: 8,
+    goldCrystals: 1,
+    coins: 1000,
+  },
+  {
+    id: 'catch_mythic_2',
+    title: 'Pemburu Mitos',
+    desc: 'Tangkap 2 ikan Mitos / Secret hari ini',
+    statKey: 'catch_mythic_plus',
+    target: 2,
+    goldCrystals: 2,
+    coins: 2500,
+  },
+  {
+    id: 'catch_heavy_40',
+    title: 'Penakluk Monster Berat',
+    desc: 'Tangkap 1 ikan seberat >= 40 kg',
+    statKey: 'catch_heavy_40',
+    target: 1,
+    goldCrystals: 1,
+    coins: 1200,
+  },
+];
+
+export const DAILY_ALL_BONUS = {
+  title: 'Peti Bonus Harian (5/5)',
+  desc: 'Selesaikan & klaim semua 5 misi hari ini!',
+  goldCrystals: 2,
+  coins: 3000,
+};
+
+export const DAILY_LOGIN_REWARDS = [
+  { day: 1, coins: 400,  goldCrystals: 0 },
+  { day: 2, coins: 750,  goldCrystals: 0 },
+  { day: 3, coins: 600,  goldCrystals: 1 },
+  { day: 4, coins: 1200, goldCrystals: 0 },
+  { day: 5, coins: 1000, goldCrystals: 1 },
+  { day: 6, coins: 2000, goldCrystals: 0 },
+  { day: 7, coins: 3500, goldCrystals: 3 },
+];
+
+export const COLLECTION_MILESTONES = [
+  { id: 'idx_20', title: 'Kolektor Pemula',  desc: 'Kumpulkan 20 spesies di Index', target: 20, goldCrystals: 2, coins: 1500 },
+  { id: 'idx_35', title: 'Penjelajah Pulau', desc: 'Kumpulkan 35 spesies di Index', target: 35, goldCrystals: 2, coins: 3000 },
+  { id: 'idx_50', title: 'Ahli Samudra',     desc: 'Kumpulkan 50 spesies di Index', target: 50, goldCrystals: 3, coins: 6000 },
+  { id: 'idx_60', title: 'Dewa Pemancing',   desc: 'Kumpulkan 60 spesies di Index', target: 60, goldCrystals: 4, coins: 12000 },
+];
+
 export const ISLANDS = [
   {
     id: 'chibi',

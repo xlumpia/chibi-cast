@@ -66,9 +66,13 @@ export function createNetworkManager(platform, store, callbacks = {}) {
     seenChatIds.add(id);
 
     const isMe = Boolean(msg.isMe || (localPlayerId && msg.playerId === localPlayerId));
-    if (isMe && chatMessages.length > 0) {
+    const isSystemParty = msg.playerId === 'system_party';
+    if ((isMe || isSystemParty) && chatMessages.length > 0) {
       const recentDup = chatMessages.find(
-        (m) => m.isMe && m.text === msg.text && Math.abs((m.at || 0) - (msg.at || Date.now())) < 15000
+        (m) =>
+          (isMe ? m.isMe : m.playerId === 'system_party') &&
+          m.text === msg.text &&
+          Math.abs((m.at || 0) - (msg.at || Date.now())) < 25000
       );
       if (recentDup) {
         recentDup.id = id;
