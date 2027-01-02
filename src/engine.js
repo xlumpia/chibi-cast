@@ -139,6 +139,8 @@ export function createGameEngine(platform) {
     lineSnapChecked50: false,
     lineSnapChecked80: false,
     lineSnapWarning: false,
+    crystalZapTimer: 1.2,
+    crystalStunTimer: 0,
   };
 
   // Normalized reference pier height so bobber water depth matches across all screen heights
@@ -307,6 +309,7 @@ export function createGameEngine(platform) {
     if (bobberId === 'duck') return ['#facc15', '#fef08a', '#ffffff', '#fb923c'];
     if (bobberId === 'sakura') return ['#f472b6', '#f9a8d4', '#fbcfe8', '#ffffff'];
     if (bobberId === 'star') return ['#38bdf8', '#fde047', '#ffffff', '#7dd3fc'];
+    if (bobberId === 'crystal') return ['#22d3ee', '#c084fc', '#ffffff', '#38bdf8'];
     if (bobberId === 'rainbow') return ['#f43f5e', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#c084fc'];
     return ['#e0f2fe', '#bae6fd', '#ffffff'];
   }
@@ -317,6 +320,7 @@ export function createGameEngine(platform) {
     if (bobberId === 'duck') return [`rgba(250, 204, 21, ${a1})`, `rgba(251, 146, 60, ${a2})`];
     if (bobberId === 'sakura') return [`rgba(244, 114, 182, ${a1})`, `rgba(251, 207, 232, ${a2})`];
     if (bobberId === 'star') return [`rgba(56, 189, 248, ${a1})`, `rgba(253, 224, 71, ${a2})`];
+    if (bobberId === 'crystal') return [`rgba(34, 211, 238, ${a1})`, `rgba(192, 132, 252, ${a2})`];
     if (bobberId === 'rainbow') {
       const cycle = [
         ['244, 63, 94', '250, 204, 21'],
@@ -352,7 +356,7 @@ export function createGameEngine(platform) {
   function spawnBobberSplash(worldX, y, bobberId) {
     const pal = getBobberPalette(bobberId);
     const isPetal = bobberId === 'sakura';
-    const count = bobberId === 'rainbow' ? 22 : bobberId === 'star' ? 18 : bobberId === 'sakura' ? 16 : bobberId === 'duck' ? 14 : 10;
+    const count = bobberId === 'rainbow' || bobberId === 'crystal' ? 22 : bobberId === 'star' ? 18 : bobberId === 'sakura' ? 16 : bobberId === 'duck' ? 14 : 10;
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * (0.10 + Math.random() * 0.80);
       const spd = (bobberId === 'rainbow' || bobberId === 'star' ? 52 : 40) + Math.random() * 82;
@@ -531,6 +535,66 @@ export function createGameEngine(platform) {
     if (type === 'dragon') spawnRipple(worldX, waterY, 96);
   }
 
+  // Pelampung Kristal Skill: Diagonal Crystal Lightning Strike (left or right angle) into the bobber!
+  function spawnCrystalDiagonalZap(worldX, waterY) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const startWorldX = worldX + side * (115 + Math.random() * 48);
+    const startY = waterY - (175 + Math.random() * 48);
+    const bolt = [];
+    const steps = 8;
+    for (let i = 0; i <= steps; i++) {
+      const frac = i / steps;
+      const jitter = (i === 0 || i === steps) ? 0 : (Math.random() * 26 - 13);
+      bolt.push({
+        wx: lerp(startWorldX, worldX, frac) + jitter,
+        wy: lerp(startY, waterY, frac) + jitter * 0.4,
+      });
+    }
+    const mid = bolt[4];
+    const branches = [
+      {
+        x0: mid.wx,
+        y0: mid.wy,
+        x1: mid.wx - side * 24,
+        y1: mid.wy + 26,
+        x2: mid.wx - side * 42,
+        y2: mid.wy + 52,
+      },
+    ];
+    splashEffects.push({
+      type: 'crystal_zap',
+      worldX,
+      waterY,
+      life: 0.56,
+      maxLife: 0.56,
+      bolt,
+      branches,
+    });
+
+    const pal = ['#ffffff', '#22d3ee', '#c084fc', '#38bdf8'];
+    for (let i = 0; i < 18; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 48 + Math.random() * 96;
+      particles.push({
+        x: worldX + (Math.random() * 12 - 6),
+        y: waterY + (Math.random() * 8 - 4),
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 24,
+        size: i < 8 ? 4 : 3,
+        shape: i < 8 ? 'star' : 'square',
+        color: pal[i % pal.length],
+        life: 0.42 + Math.random() * 0.28,
+        maxLife: 0.70,
+        gravity: 90,
+      });
+    }
+    spawnRipple(worldX, waterY, 54);
+    spawnRipple(worldX, waterY, 34);
+    screenShake = Math.max(screenShake, 3.8);
+    platform.sfx.playCrystalZap?.();
+    platform.vibrate('light');
+  }
+
   // Dramatic Mythic & Secret Boss Fish Burst (on hook, mid-reel surges, and grand catch finisher!)
   function spawnBossFishBurst(worldX, waterY, rarityId, isFinisher = false) {
     const isSecret = rarityId === 'secret';
@@ -664,6 +728,8 @@ export function createGameEngine(platform) {
     fishing.lineSnapChecked50 = false;
     fishing.lineSnapChecked80 = false;
     fishing.lineSnapWarning = Boolean(inGoa && underTier6 && rarity.order >= 7);
+    fishing.crystalZapTimer = 1.1;
+    fishing.crystalStunTimer = 0;
 
     net.notifyFishingPhaseChanged();
     spawnSplash(fishing.bobberX, fishing.bobberY, 14, rarity.color);
@@ -723,11 +789,10 @@ export function createGameEngine(platform) {
     }
     spawnCelebration(player.x, height * 0.44, rarity.color);
     if (result.isMaterial) {
-      const targetNeed = result.materialKey === 'blueRunes' ? COSMIC_CRAFT_RECIPE.blueRunes : COSMIC_CRAFT_RECIPE.goldCrystals;
       addFloatText(
         width * 0.5,
         height * 0.40,
-        `+1 ${caught.species.name.toUpperCase()} (${result.materialTotal}/${targetNeed}) • INVENTORY!`,
+        `+1 ${caught.species.name.toUpperCase()} (Total: ${result.materialTotal}) • INVENTORY!`,
         result.materialKey === 'blueRunes' ? '#38bdf8' : '#fde047'
       );
     } else {
@@ -978,6 +1043,13 @@ export function createGameEngine(platform) {
             if (rpBobberId !== 'classic' && Math.random() < dt * 7) {
               spawnBobberAmbient(rp._visBobberX, rp._visBobberY, rpBobberId);
             }
+            if (rpBobberId === 'crystal') {
+              rp._crystalZapTimer = (rp._crystalZapTimer ?? 1.2) - dt;
+              if (rp._crystalZapTimer <= 0) {
+                rp._crystalZapTimer = 2.0;
+                spawnCrystalDiagonalZap(rp._visBobberX, rp._visBobberY);
+              }
+            }
           }
         } else if (phase === 'bite') {
           rp._visBobberX = waterX;
@@ -1171,7 +1243,23 @@ export function createGameEngine(platform) {
         fishing.zoneVel = 0;
       }
 
-      fishing.fishRetargetTimer -= dt;
+      // Pelampung Kristal Active Skill: Diagonal Lightning Strike every 2.0s -> stuns & slows fish for 1.0s!
+      if (equippedBobberId === 'crystal') {
+        fishing.crystalZapTimer -= dt;
+        if (fishing.crystalZapTimer <= 0) {
+          fishing.crystalZapTimer = 2.0;
+          fishing.crystalStunTimer = 1.0;
+          spawnCrystalDiagonalZap(fishing.bobberX, fishing.bobberY);
+        }
+      }
+      if (fishing.crystalStunTimer > 0) {
+        fishing.crystalStunTimer = Math.max(0, fishing.crystalStunTimer - dt);
+      }
+      const isStunned = fishing.crystalStunTimer > 0;
+
+      if (!isStunned) {
+        fishing.fishRetargetTimer -= dt;
+      }
       if (fishing.fishRetargetTimer <= 0) {
         const span = (0.22 + diff * 0.34) * (isGoaHard ? 1.24 : 1.0);
         const step = (Math.random() * 2 - 1) * span;
@@ -1183,9 +1271,10 @@ export function createGameEngine(platform) {
         fishing.fishRetargetTimer = isGoaHard ? clamp(baseRetarget * 0.62, 0.45, 1.25) : baseRetarget;
       }
 
-      const maxFishSpeed = (0.15 + diff * 0.27) * (isGoaHard ? 1.36 : 1.0);
+      const stunSlowMult = isStunned ? 0.24 : 1.0;
+      const maxFishSpeed = (0.15 + diff * 0.27) * (isGoaHard ? 1.36 : 1.0) * stunSlowMult;
       const desiredVel = clamp((fishing.fishTarget - fishing.fishPos) * (isGoaHard ? 2.55 : 2.0), -maxFishSpeed, maxFishSpeed);
-      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * (isGoaHard ? 4.8 : 3.6)));
+      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * (isStunned ? 7.5 : isGoaHard ? 4.8 : 3.6)));
       fishing.fishPos = clamp(fishing.fishPos + fishing.fishVel * dt, 0.08, 0.92);
 
       const inZone = Math.abs(fishing.fishPos - fishing.zonePos) <= halfZone + 0.03;
@@ -1731,6 +1820,27 @@ export function createGameEngine(platform) {
       ctx.fillRect(bx - 2, by - 6, 4, 12);
       ctx.fillStyle = '#fde047';
       ctx.fillRect(bx - 3, by - 3, 6, 6);
+      return;
+    }
+    if (id === 'crystal') {
+      // Faceted glowing cyan-violet Crystal Bobber!
+      const pulse = Math.sin(time * 8) > 0;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx - 6, by - 9, 12, 18);
+      ctx.fillRect(bx - 8, by - 5, 16, 10);
+      ctx.fillStyle = '#7c3aed';
+      ctx.fillRect(bx - 6, by - 3, 12, 7);
+      ctx.fillRect(bx - 4, by + 3, 8, 4);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(bx - 6, by - 5, 12, 5);
+      ctx.fillRect(bx - 4, by - 7, 8, 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(bx - 2, by - 5, 4, 4);
+      if (pulse) {
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(bx + 7, by - 8, 2, 2);
+        ctx.fillRect(bx - 9, by + 4, 2, 2);
+      }
       return;
     }
     if (id === 'rainbow') {
@@ -3248,6 +3358,60 @@ export function createGameEngine(platform) {
           ctx.restore();
         }
         ctx.restore();
+      } else if (fx.type === 'crystal_zap') {
+        // Pelampung Kristal Skill: Diagonal Cyan-Violet Lightning Strike into the bobber!
+        const boltAlpha = p < 0.72 ? clamp(1 - p / 0.72, 0, 1) : 0;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        const ringR = 14 + p * 54;
+        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.94 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, ringR, ringR * 0.38, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(192, 132, 252, ${(0.85 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, ringR * 0.65, ringR * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        drawRadialGlow(sx, fx.waterY, 64 * fade + 12, `rgba(224, 242, 254, ${(0.78 * fade).toFixed(2)})`, `rgba(168, 85, 247, ${(0.36 * fade).toFixed(2)})`);
+
+        if (boltAlpha > 0.02 && fx.bolt) {
+          const drawDiagBolt = () => {
+            ctx.beginPath();
+            fx.bolt.forEach((pt, idx) => {
+              const bx = pt.wx - camX;
+              const by = pt.wy;
+              if (idx === 0) ctx.moveTo(bx, by);
+              else ctx.lineTo(bx, by);
+            });
+            ctx.stroke();
+          };
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = `rgba(168, 85, 247, ${(0.68 * boltAlpha).toFixed(2)})`;
+          ctx.lineWidth = 10;
+          drawDiagBolt();
+          ctx.strokeStyle = `rgba(34, 211, 238, ${(0.95 * boltAlpha).toFixed(2)})`;
+          ctx.lineWidth = 4.6;
+          drawDiagBolt();
+          ctx.strokeStyle = `rgba(255, 255, 255, ${boltAlpha.toFixed(2)})`;
+          ctx.lineWidth = 2.0;
+          drawDiagBolt();
+
+          for (const br of fx.branches || []) {
+            ctx.strokeStyle = `rgba(125, 211, 252, ${(0.88 * boltAlpha).toFixed(2)})`;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(br.x0 - camX, br.y0);
+            ctx.lineTo(br.x1 - camX, br.y1);
+            ctx.lineTo(br.x2 - camX, br.y2);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
       } else if (fx.type === 'boss_mythic' || fx.type === 'boss_secret') {
         // EPIC MYTHIC / SECRET BOSS EXPLOSION (Sky Beam + Magic Circle + Secret Anomaly Lightning!)
         const isSecret = fx.type === 'boss_secret';
@@ -3528,7 +3692,7 @@ export function createGameEngine(platform) {
       ctx.fillText(displayTitle, curX, nameY);
 
       const weightTxt = cs.isMaterial
-        ? `BAHAN CRAFT (${cs.materialTotal}/${cs.materialKey === 'blueRunes' ? COSMIC_CRAFT_RECIPE.blueRunes : COSMIC_CRAFT_RECIPE.goldCrystals})`
+        ? `INVENTORY (Total: ${cs.materialTotal})`
         : `${cs.kg} kg`;
       const weightY = nameY + 18;
       ctx.font = `bold 13px ${FONT_FAMILY}`;
@@ -3834,8 +3998,8 @@ export function createGameEngine(platform) {
 
       const pct = Math.round(clamp(fishing.progress, 0, 1) * 100);
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#fde047';
-      ctx.fillText(`${pct}%`, barX + barW + shakeX, barY - 22);
+      ctx.fillStyle = fishing.crystalStunTimer > 0 ? '#22d3ee' : '#fde047';
+      ctx.fillText(fishing.crystalStunTimer > 0 ? `⚡STUN ${pct}%` : `${pct}%`, barX + barW + shakeX, barY - 22);
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = `bold 10px ${FONT_FAMILY}`;
@@ -3879,12 +4043,24 @@ export function createGameEngine(platform) {
       ctx.fillRect(-3, 8, 6, 3);
       ctx.restore();
 
-      // Tiny upright '?' hint in the center of the black mystery shadow
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
+      // Tiny upright '?' hint in the center of the black mystery shadow (or electric STUN sparks!)
+      if (fishing.crystalStunTimer > 0) {
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx - 16, fy - 12);
+        ctx.lineTo(fx - 8, fy - 4);
+        ctx.lineTo(fx - 12, fy + 2);
+        ctx.moveTo(fx + 14, fy - 11);
+        ctx.lineTo(fx + 7, fy - 3);
+        ctx.lineTo(fx + 12, fy + 4);
+        ctx.stroke();
+      }
+      ctx.fillStyle = fishing.crystalStunTimer > 0 ? '#67e8f9' : 'rgba(226, 232, 240, 0.78)';
       ctx.font = `bold 10px ${FONT_FAMILY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('?', fx, fy + 1);
+      ctx.fillText(fishing.crystalStunTimer > 0 ? '⚡' : '?', fx, fy + 1);
 
       const progY = barY + 48;
       drawPixelBox(barX + shakeX, progY, barW, 16, '#1e293b', '#475569');
@@ -4367,12 +4543,12 @@ export function createGameEngine(platform) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fde047';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
-    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0}/${COSMIC_CRAFT_RECIPE.goldCrystals}`, mx + 42, matY + 15);
+    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0}`, mx + 42, matY + 15);
 
     const midX = mx + Math.round(mw * 0.56);
     sprites.drawFish(ctx, runeSp, midX + 8, matY + 15, 22, 20);
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText(`Rune Biru: ${store.state.blueRunes || 0}/${COSMIC_CRAFT_RECIPE.blueRunes}`, midX + 22, matY + 15);
+    ctx.fillText(`Rune Biru: ${store.state.blueRunes || 0}`, midX + 22, matY + 15);
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = `9px ${FONT_FAMILY}`;
@@ -4885,36 +5061,55 @@ export function createGameEngine(platform) {
 
         const owned = store.state.ownedBobbers.includes(bob.id);
         const equipped = store.state.equippedBobberId === bob.id;
-        const canAfford = store.state.coins >= bob.price;
+        const isCrystalCost = Boolean(bob.crystalPrice && bob.crystalPrice > 0);
+        const canAfford = isCrystalCost
+          ? (store.state.goldCrystals || 0) >= bob.crystalPrice
+          : store.state.coins >= bob.price;
 
-        drawPixelBox(mx + 12, ry, mw - 24, bobRowH, equipped ? '#172554' : '#1e293b', equipped ? bob.accent : '#334155');
+        drawPixelBox(mx + 12, ry, mw - 24, bobRowH, equipped ? '#172554' : isCrystalCost ? '#1b1138' : '#1e293b', equipped || isCrystalCost ? bob.accent : '#334155');
         drawPixelBox(mx + 18, ry + 11, 46, 46, '#0f172a', bob.accent);
         drawBobberSprite(mx + 41, ry + 34, bob.id);
 
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = isCrystalCost ? '#67e8f9' : '#ffffff';
         ctx.font = `bold 12px ${FONT_FAMILY}`;
-        ctx.fillText(bob.name, mx + 74, ry + 22);
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = `10px ${FONT_FAMILY}`;
-        ctx.fillText(bob.desc.length > 29 ? bob.desc.slice(0, 28) + '…' : bob.desc, mx + 74, ry + 42);
+        ctx.fillText(bob.name, mx + 74, ry + 18);
+        ctx.fillStyle = isCrystalCost ? '#fde047' : '#94a3b8';
+        ctx.font = `9px ${FONT_FAMILY}`;
+        const d1 = bob.desc.slice(0, 31);
+        const d2 = bob.desc.slice(31, 64);
+        ctx.fillText(d1, mx + 74, ry + 36);
+        if (d2) ctx.fillText(d2.trim(), mx + 74, ry + 49);
 
         const btnY = ry + 17;
         if (btnY >= listTop - 6 && btnY + 34 <= listTop + listH + 6) {
-          const label = equipped ? 'DIPAKAI' : owned ? 'PAKAI' : `${formatNum(bob.price)} K`;
-          const fill = equipped ? '#0284c7' : owned ? '#2563eb' : canAfford ? '#16a34a' : '#475569';
-          const highlight = equipped ? '#38bdf8' : owned ? '#60a5fa' : canAfford ? '#4ade80' : '#64748b';
-          drawPixelButton(`bob_${bob.id}`, mx + mw - 96, ry + 17, 76, 34, label, {
-            fill, highlight, fontSize: 10,
+          const label = equipped
+            ? 'DIPAKAI'
+            : owned
+              ? 'PAKAI'
+              : isCrystalCost
+                ? `${bob.crystalPrice} KRISTAL`
+                : `${formatNum(bob.price)} K`;
+          const fill = equipped ? '#0284c7' : owned ? '#2563eb' : canAfford ? (isCrystalCost ? '#7c3aed' : '#16a34a') : '#475569';
+          const highlight = equipped ? '#38bdf8' : owned ? '#60a5fa' : canAfford ? (isCrystalCost ? '#c084fc' : '#4ade80') : '#64748b';
+          drawPixelButton(`bob_${bob.id}`, mx + mw - 98, ry + 17, 78, 34, label, {
+            fill, highlight, fontSize: isCrystalCost && !owned ? 9 : 10,
             onClick: () => {
               const res = store.buyOrEquipBobber(bob.id);
               if (res.ok) {
                 net.notifyCosmeticsChanged();
-                platform.sfx.playCoin();
-                addFloatText(width / 2, height * 0.25, `PELAMPUNG: ${bob.name}`, '#fde047');
+                platform.sfx.playCatch(isCrystalCost && res.action === 'bought');
+                addFloatText(width / 2, height * 0.25, `PELAMPUNG: ${bob.name}`, isCrystalCost ? '#22d3ee' : '#fde047');
               } else {
                 platform.sfx.playFail();
-                addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+                addFloatText(
+                  width / 2,
+                  height * 0.25,
+                  res.reason === 'goldCrystals'
+                    ? `Butuh ${bob.crystalPrice} Kristal Emas!`
+                    : 'Koin belum cukup!',
+                  '#fb7185'
+                );
               }
             },
           });
@@ -6296,7 +6491,7 @@ export function createGameEngine(platform) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fde047';
     ctx.font = `bold 11px ${FONT_FAMILY}`;
-    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0} / ${COSMIC_CRAFT_RECIPE.goldCrystals}`, mx + 44, contentY + 14);
+    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0}`, mx + 44, contentY + 14);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#94a3b8';
     ctx.font = `9px ${FONT_FAMILY}`;

@@ -196,6 +196,16 @@ class RetroSfx {
     }, 65);
   }
 
+  playCrystalZap() {
+    // Diagonal Crystal Bobber Lightning Strike + electric stun chime!
+    this.playNoiseBurst(0.11, { filterType: 'bandpass', freqStart: 2900, freqEnd: 760, volume: 0.18, q: 1.7 });
+    this.playTone(1380, 0.08, 'square', 0.075, 420);
+    setTimeout(() => {
+      this.playTone(880, 0.12, 'triangle', 0.08, 1760);
+      this.playTone(1760, 0.15, 'sine', 0.06);
+    }, 35);
+  }
+
   playAltarCraft() {
     // Majestic Ancient Rune Altar crafting crescendo + cosmic burst + royal chord!
     [330, 440, 554, 659, 880, 1109, 1318, 1760].forEach((n, i) => {

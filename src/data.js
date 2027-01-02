@@ -178,6 +178,15 @@ export const BOBBERS = [
   { id: 'sakura',  name: 'Pelampung Sakura',  price: 1200, accent: '#f472b6', splashColor: '#fbcfe8', desc: 'Bunga sakura pink + kelopak lembut.' },
   { id: 'star',    name: 'Pelampung Bintang', price: 2400, accent: '#38bdf8', splashColor: '#7dd3fc', desc: 'Bintang neon berkilau di atas air!' },
   { id: 'rainbow', name: 'Pelampung Pelangi', price: 5000, accent: '#c084fc', splashColor: '#fde047', desc: 'Prisma warna-warni + kilau pelangi mewah!' },
+  {
+    id: 'crystal',
+    name: 'Pelampung Kristal',
+    price: 0,
+    crystalPrice: 7,
+    accent: '#22d3ee',
+    splashColor: '#c084fc',
+    desc: 'SKILL: Petir diagonal tiap 2 dtk stun & lambatkan ikan 1 dtk!',
+  },
 ];
 
 export const ROD_SKINS = [

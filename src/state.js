@@ -493,10 +493,17 @@ export function createGameState(platform) {
       save();
       return { ok: true, action: 'equipped', bobber };
     }
-    if (state.coins < bobber.price) {
-      return { ok: false, reason: 'coins' };
+    if (bobber.crystalPrice > 0) {
+      if ((state.goldCrystals || 0) < bobber.crystalPrice) {
+        return { ok: false, reason: 'goldCrystals' };
+      }
+      state.goldCrystals -= bobber.crystalPrice;
+    } else {
+      if (state.coins < bobber.price) {
+        return { ok: false, reason: 'coins' };
+      }
+      state.coins -= bobber.price;
     }
-    state.coins -= bobber.price;
     state.ownedBobbers.push(bobberId);
     state.equippedBobberId = bobberId;
     save();
