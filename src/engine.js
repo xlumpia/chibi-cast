@@ -460,7 +460,7 @@ export function createGameEngine(platform) {
         : type === 'beam'
           ? 1.35
           : type === 'cosmic_crystal'
-            ? 2.05
+            ? 2.35
             : 1.90;
     // Pre-generate jagged lightning segments & branches for thunder strike
     let bolt = null;
@@ -489,7 +489,9 @@ export function createGameEngine(platform) {
       branches,
     });
 
-    if (type === 'dragon' || type === 'cosmic_crystal') {
+    if (type === 'cosmic_crystal') {
+      screenShake = Math.max(screenShake, 11.0);
+    } else if (type === 'dragon') {
       screenShake = Math.max(screenShake, 7.5);
     } else if (type === 'beam') {
       screenShake = Math.max(screenShake, 5.5);
@@ -501,28 +503,47 @@ export function createGameEngine(platform) {
     platform.sfx.playRodSplashFX?.(type);
 
     if (type === 'cosmic_crystal') {
-      // Spherical burst of cosmic stars & shimmering nebula stardust!
-      const starPal = ['#ffffff', '#38bdf8', '#c084fc', '#fde047', '#e879f9', '#7dd3fc'];
-      for (let i = 0; i < 54; i++) {
-        const isStar = i < 24;
+      // Massive spherical storm of 4-point cosmic stars & shimmering nebula stardust!
+      const starPal = ['#ffffff', '#22d3ee', '#c084fc', '#fde047', '#e879f9', '#7dd3fc', '#a855f7'];
+      for (let i = 0; i < 92; i++) {
+        const isStar = i < 42;
         const ang = Math.random() * Math.PI * 2;
-        const spd = isStar ? (55 + Math.random() * 145) : (26 + Math.random() * 108);
+        const spd = isStar ? (65 + Math.random() * 195) : (28 + Math.random() * 145);
         particles.push({
-          x: worldX + (Math.random() * 18 - 9),
-          y: waterY + (Math.random() * 12 - 6),
+          x: worldX + (Math.random() * 24 - 12),
+          y: waterY + (Math.random() * 16 - 8),
           vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd * 0.85 - (isStar ? 22 : 12),
-          size: isStar ? (4 + Math.floor(Math.random() * 4)) : (2 + Math.floor(Math.random() * 3)),
+          vy: Math.sin(ang) * spd * 0.88 - (isStar ? 24 : 14),
+          size: isStar ? (4 + Math.floor(Math.random() * 5)) : (2 + Math.floor(Math.random() * 3)),
           shape: isStar ? 'star' : 'square',
           color: starPal[i % starPal.length],
-          life: (isStar ? 0.95 : 1.15) + Math.random() * 0.65,
-          maxLife: 1.8,
-          gravity: isStar ? 24 : -18,
+          life: (isStar ? 1.15 : 1.35) + Math.random() * 0.75,
+          maxLife: 2.1,
+          gravity: isStar ? 16 : -22,
         });
       }
-      spawnRipple(worldX, waterY, 82);
-      spawnRipple(worldX, waterY, 52);
-      spawnRipple(worldX, waterY, 108);
+      // Bonus arcane sparkles erupting right out of the Left & Right tilted magic circles!
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 10; j++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 25 + Math.random() * 68;
+          particles.push({
+            x: worldX + side * 116 + (Math.random() * 16 - 8),
+            y: waterY - 102 + (Math.random() * 16 - 8),
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: j < 5 ? 4 : 3,
+            shape: j < 5 ? 'star' : 'square',
+            color: starPal[(j + (side > 0 ? 2 : 0)) % starPal.length],
+            life: 0.75 + Math.random() * 0.55,
+            maxLife: 1.3,
+            gravity: -10,
+          });
+        }
+      }
+      spawnRipple(worldX, waterY, 96);
+      spawnRipple(worldX, waterY, 64);
+      spawnRipple(worldX, waterY, 132);
       return;
     }
 
@@ -3271,174 +3292,302 @@ export function createGameEngine(platform) {
         drawRadialGlow(sx, fx.waterY, 108 * fade + 22, `rgba(255, 251, 235, ${(0.88 * fade).toFixed(2)})`, `rgba(239, 68, 68, ${(0.42 * fade).toFixed(2)})`);
         ctx.restore();
       } else if (fx.type === 'cosmic_crystal') {
-        // TIER-6 JORAN KRISTAL KOSMIK VFX:
-        // 1) Rotating cosmic magic circle under the bobber on the water
-        // 2) Left & Right tilted diagonal magic circles aiming straight at the bobber
-        // 3) Twin diagonal converging energy beams firing into the bobber
-        // 4) Spherical expanding cosmic energy explosion (membulat, BUKAN pillar!) + star dust!
-        const grow = Math.min(1, p * 4.2);
-        const beamAlpha = p < 0.72 ? clamp((1 - Math.max(0, p - 0.25) / 0.47), 0, 1) : 0;
-        const sphereT = clamp((p - 0.06) / 0.65, 0, 1);
+        // SUPERCHARGED TIER-6 JORAN KRISTAL KOSMIK VFX:
+        // 1) Triple counter-rotating cosmic magic circle on the water beneath the bobber
+        // 2) Grand Left & Right tilted diagonal magic circles aiming straight at the bobber
+        // 3) Twin supercharged diagonal energy beams + spiraling plasma ribbons -> bobber
+        // 4) HUGE multi-layered SPHERICAL cosmic nova explosion (membulat, BUKAN pillar!) + cosmic stars & dust!
+        const grow = Math.min(1, p * 4.6);
+        const beamAlpha = p < 0.78 ? clamp(1 - Math.max(0, p - 0.28) / 0.50, 0, 1) : 0;
+        const sphereT = clamp((p - 0.05) / 0.68, 0, 1);
         const sphereEase = 1 - Math.pow(1 - sphereT, 3);
-        const sphereFade = clamp((1 - p) / 0.65, 0, 1);
-        const waterR = 72 * grow;
-        const spin = time * 3.6 + p * 4.0;
+        const sphereFade = clamp((1 - p) / 0.62, 0, 1);
+        const flashAlpha = p >= 0.05 && p < 0.24 ? (1 - (p - 0.05) / 0.19) : 0;
+        const waterR = 96 * grow;
+        const spin = time * 4.2 + p * 4.8;
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
-        // 1. Rotating Cosmic Magic Circle on the water directly beneath the bobber
+        // 1. Triple Counter-Rotating Cosmic Magic Circle on the water beneath the bobber!
         ctx.save();
         ctx.translate(sx, fx.waterY);
         ctx.scale(1, 0.38);
+
+        // Outer spinning cyan-violet rune rings + 12 celestial ticks
+        ctx.save();
         ctx.rotate(spin);
-        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.96 * fade).toFixed(2)})`;
-        ctx.lineWidth = 3.6;
+        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.98 * fade).toFixed(2)})`;
+        ctx.lineWidth = 4.4;
         ctx.beginPath();
         ctx.arc(0, 0, waterR, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.strokeStyle = `rgba(192, 132, 252, ${(0.92 * fade).toFixed(2)})`;
-        ctx.lineWidth = 2.4;
+
+        ctx.strokeStyle = `rgba(192, 132, 252, ${(0.94 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.0;
         ctx.beginPath();
-        ctx.arc(0, 0, waterR * 0.78, 0, Math.PI * 2);
+        ctx.arc(0, 0, waterR * 0.84, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.0;
+        for (let k = 0; k < 12; k++) {
+          const a = (k * Math.PI * 2) / 12;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * waterR * 0.84, Math.sin(a) * waterR * 0.84);
+          ctx.lineTo(Math.cos(a) * waterR * 1.0, Math.sin(a) * waterR * 1.0);
+          ctx.stroke();
+        }
+        // 8 bright diamond crystal nodes around the outer ring
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI * 2) / 8;
+          ctx.fillStyle = k % 2 === 0
+            ? `rgba(255, 255, 255, ${(0.98 * fade).toFixed(2)})`
+            : `rgba(232, 121, 249, ${(0.95 * fade).toFixed(2)})`;
+          ctx.fillRect(Math.cos(a) * waterR * 0.92 - 4, Math.sin(a) * waterR * 0.92 - 4, 8, 8);
+        }
+        ctx.restore();
+
+        // Inner counter-rotating hexagram + 8-pointed star sigil
+        ctx.save();
+        ctx.rotate(-spin * 1.35);
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, waterR * 0.56, 0, Math.PI * 2);
         ctx.stroke();
         for (let tri = 0; tri < 2; tri++) {
           ctx.beginPath();
           for (let k = 0; k < 3; k++) {
             const a = (k * Math.PI * 2) / 3 + (tri * Math.PI) / 3;
-            const px = Math.cos(a) * waterR * 0.78;
-            const py = Math.sin(a) * waterR * 0.78;
+            const px = Math.cos(a) * waterR * 0.82;
+            const py = Math.sin(a) * waterR * 0.82;
             if (k === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
           ctx.closePath();
           ctx.strokeStyle = tri === 0
-            ? `rgba(125, 211, 252, ${(0.92 * fade).toFixed(2)})`
-            : `rgba(253, 224, 71, ${(0.88 * fade).toFixed(2)})`;
-          ctx.lineWidth = 2.2;
+            ? `rgba(56, 189, 248, ${(0.96 * fade).toFixed(2)})`
+            : `rgba(253, 224, 71, ${(0.92 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.6;
           ctx.stroke();
         }
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
-        for (let k = 0; k < 8; k++) {
-          const a = (k * Math.PI * 2) / 8;
-          ctx.fillRect(Math.cos(a) * waterR * 0.89 - 3, Math.sin(a) * waterR * 0.89 - 3, 6, 6);
-        }
+        ctx.restore();
         ctx.restore();
 
-        // 2 & 3. Left & Right Tilted Diagonal Magic Circles + Twin Converging Energy Beams -> Bobber!
+        // 2 & 3. Grand Left & Right Tilted Diagonal Magic Circles + Supercharged Twin Energy Beams!
         const origins = [
-          { ox: sx - 102, oy: fx.waterY - 94, side: -1 },
-          { ox: sx + 102, oy: fx.waterY - 94, side: 1 },
+          { ox: sx - 118, oy: fx.waterY - 104, side: -1 },
+          { ox: sx + 118, oy: fx.waterY - 104, side: 1 },
         ];
         for (const orig of origins) {
           const dx = sx - orig.ox;
           const dy = fx.waterY - orig.oy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const nx = -dy / dist;
+          const ny = dx / dist;
           const aimAngle = Math.atan2(dy, dx);
-          const circleR = 38 * grow;
+          const circleR = 54 * grow;
 
-          // Tilted diagonal magic circle facing straight toward the bobber
+          // Radiant cosmic charge aura behind each tilted magic circle
+          drawRadialGlow(
+            orig.ox,
+            orig.oy,
+            56 * grow,
+            `rgba(255, 255, 255, ${(0.76 * fade).toFixed(2)})`,
+            `rgba(168, 85, 247, ${(0.42 * fade).toFixed(2)})`
+          );
+
+          // Tilted diagonal magic circle aiming straight toward the bobber
           ctx.save();
           ctx.translate(orig.ox, orig.oy);
           ctx.rotate(aimAngle);
           ctx.scale(0.42, 1.0);
-          ctx.rotate(orig.side * spin * 1.4);
 
-          ctx.strokeStyle = `rgba(192, 132, 252, ${(0.95 * fade).toFixed(2)})`;
-          ctx.lineWidth = 4.2;
+          // Outer spinning ring + 6 crystal sigil nodes
+          ctx.save();
+          ctx.rotate(orig.side * spin * 1.5);
+          ctx.strokeStyle = `rgba(232, 121, 249, ${(0.98 * fade).toFixed(2)})`;
+          ctx.lineWidth = 5.0;
           ctx.beginPath();
           ctx.arc(0, 0, circleR, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.strokeStyle = `rgba(56, 189, 248, ${(0.92 * fade).toFixed(2)})`;
-          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = `rgba(34, 211, 238, ${(0.96 * fade).toFixed(2)})`;
+          ctx.lineWidth = 3.0;
           ctx.beginPath();
-          ctx.arc(0, 0, circleR * 0.72, 0, Math.PI * 2);
+          ctx.arc(0, 0, circleR * 0.78, 0, Math.PI * 2);
           ctx.stroke();
 
-          // Inner cosmic diamond rune inside tilted portal
-          ctx.strokeStyle = `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          for (let k = 0; k < 4; k++) {
-            const a = (k * Math.PI) / 2;
-            const px = Math.cos(a) * circleR * 0.72;
-            const py = Math.sin(a) * circleR * 0.72;
-            if (k === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI * 2) / 6;
+            ctx.fillStyle = `rgba(255, 255, 255, ${(0.96 * fade).toFixed(2)})`;
+            ctx.fillRect(Math.cos(a) * circleR * 0.89 - 4, Math.sin(a) * circleR * 0.89 - 4, 8, 8);
           }
-          ctx.closePath();
-          ctx.stroke();
           ctx.restore();
 
-          // Glowing core of each tilted circle
-          drawRadialGlow(orig.ox, orig.oy, 28 * grow, `rgba(255, 255, 255, ${(0.72 * fade).toFixed(2)})`, `rgba(168, 85, 247, ${(0.32 * fade).toFixed(2)})`);
+          // Inner counter-spinning 6-point cosmic star inside tilted portal
+          ctx.save();
+          ctx.rotate(-orig.side * spin * 2.0);
+          for (let tri = 0; tri < 2; tri++) {
+            ctx.beginPath();
+            for (let k = 0; k < 3; k++) {
+              const a = (k * Math.PI * 2) / 3 + (tri * Math.PI) / 3;
+              const px = Math.cos(a) * circleR * 0.76;
+              const py = Math.sin(a) * circleR * 0.76;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = tri === 0
+              ? `rgba(254, 240, 138, ${(0.94 * fade).toFixed(2)})`
+              : `rgba(125, 211, 252, ${(0.92 * fade).toFixed(2)})`;
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.restore();
 
-          // Diagonal Energy Beam firing straight from tilted circle center -> bobber!
+          // Supercharged 4-Layer Diagonal Energy Beam + Spiraling Plasma Ribbon -> Bobber!
           if (beamAlpha > 0.02) {
-            const reach = clamp(p * 8.5, 0, 1);
+            const reach = clamp(p * 9.5, 0, 1);
             const bx2 = lerp(orig.ox, sx, reach);
             const by2 = lerp(orig.oy, fx.waterY, reach);
+            const pulseW = 1 + 0.16 * Math.sin(time * 38 + orig.side);
             ctx.lineCap = 'round';
-            ctx.strokeStyle = `rgba(168, 85, 247, ${(0.55 * beamAlpha).toFixed(2)})`;
-            ctx.lineWidth = 18 * beamAlpha + 4;
+
+            ctx.strokeStyle = `rgba(147, 51, 234, ${(0.52 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = (28 * beamAlpha + 6) * pulseW;
             ctx.beginPath();
             ctx.moveTo(orig.ox, orig.oy);
             ctx.lineTo(bx2, by2);
             ctx.stroke();
 
-            ctx.strokeStyle = `rgba(56, 189, 248, ${(0.88 * beamAlpha).toFixed(2)})`;
-            ctx.lineWidth = 9 * beamAlpha + 2;
+            ctx.strokeStyle = `rgba(232, 121, 249, ${(0.72 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = (18 * beamAlpha + 4) * pulseW;
             ctx.beginPath();
             ctx.moveTo(orig.ox, orig.oy);
             ctx.lineTo(bx2, by2);
             ctx.stroke();
 
-            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.96 * beamAlpha).toFixed(2)})`;
-            ctx.lineWidth = 3.6 * beamAlpha + 1;
+            ctx.strokeStyle = `rgba(34, 211, 238, ${(0.94 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = (10 * beamAlpha + 2.5) * pulseW;
             ctx.beginPath();
             ctx.moveTo(orig.ox, orig.oy);
             ctx.lineTo(bx2, by2);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.98 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = (4.5 * beamAlpha + 1.2) * pulseW;
+            ctx.beginPath();
+            ctx.moveTo(orig.ox, orig.oy);
+            ctx.lineTo(bx2, by2);
+            ctx.stroke();
+
+            // Spiraling golden-cyan plasma helix twisting along the diagonal beam!
+            ctx.beginPath();
+            for (let st = 0; st <= 18; st++) {
+              const f = (st / 18) * reach;
+              const wave = Math.sin(f * Math.PI * 6 - time * 24) * (12 * beamAlpha) * Math.sin(f * Math.PI);
+              const px = lerp(orig.ox, sx, f) + nx * wave;
+              const py = lerp(orig.oy, fx.waterY, f) + ny * wave;
+              if (st === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.strokeStyle = `rgba(254, 240, 138, ${(0.92 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = 2.6;
             ctx.stroke();
           }
         }
 
-        // 4. SPHERICAL COSMIC ENERGY EXPLOSION (Ledakan Membulat di Pelampung — BUKAN Pillar!)
+        // 4. MASSIVE SPHERICAL COSMIC NOVA EXPLOSION (Ledakan Membulat Super Heboh — BUKAN Pillar!)
         if (sphereT > 0) {
-          const blastR = 18 + sphereEase * 88;
-          const domeGrad = ctx.createRadialGradient(sx, fx.waterY - 4, 2, sx, fx.waterY - 4, blastR);
-          domeGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.92 * sphereFade).toFixed(2)})`);
-          domeGrad.addColorStop(0.28, `rgba(56, 189, 248, ${(0.72 * sphereFade).toFixed(2)})`);
-          domeGrad.addColorStop(0.62, `rgba(168, 85, 247, ${(0.44 * sphereFade).toFixed(2)})`);
-          domeGrad.addColorStop(0.86, `rgba(232, 121, 249, ${(0.22 * sphereFade).toFixed(2)})`);
+          const cy = fx.waterY - 6;
+          const blastR = 24 + sphereEase * 124;
+
+          // Blinding initial spherical core flash
+          if (flashAlpha > 0.02) {
+            drawRadialGlow(
+              sx,
+              cy,
+              blastR * 1.35,
+              `rgba(255, 255, 255, ${(0.95 * flashAlpha).toFixed(2)})`,
+              `rgba(56, 189, 248, ${(0.55 * flashAlpha).toFixed(2)})`
+            );
+          }
+
+          // Multi-stop spherical nebula plasma explosion dome
+          const domeGrad = ctx.createRadialGradient(sx, cy, 3, sx, cy, blastR);
+          domeGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.98 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.22, `rgba(254, 240, 138, ${(0.82 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.45, `rgba(34, 211, 238, ${(0.76 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.72, `rgba(168, 85, 247, ${(0.52 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.90, `rgba(232, 121, 249, ${(0.28 * sphereFade).toFixed(2)})`);
           domeGrad.addColorStop(1, 'rgba(124, 58, 237, 0)');
           ctx.fillStyle = domeGrad;
           ctx.beginPath();
-          ctx.arc(sx, fx.waterY - 4, blastR, 0, Math.PI * 2);
+          ctx.arc(sx, cy, blastR, 0, Math.PI * 2);
           ctx.fill();
 
-          // Crisp expanding spherical shockwave shell rings
-          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.92 * sphereFade).toFixed(2)})`;
-          ctx.lineWidth = 3.4;
-          ctx.beginPath();
-          ctx.arc(sx, fx.waterY - 4, blastR * 0.94, 0, Math.PI * 2);
-          ctx.stroke();
-
-          ctx.strokeStyle = `rgba(232, 121, 249, ${(0.82 * sphereFade).toFixed(2)})`;
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          ctx.arc(sx, fx.waterY - 4, blastR * 0.68, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Orbiting tilted energy equator ring around the sphere
+          // 12 Symmetrical Radial Star-Nova Energy Spikes bursting spherically from center!
           ctx.save();
-          ctx.translate(sx, fx.waterY - 4);
-          ctx.rotate(-0.28 + p * 0.5);
-          ctx.strokeStyle = `rgba(254, 240, 138, ${(0.85 * sphereFade).toFixed(2)})`;
+          ctx.translate(sx, cy);
+          ctx.rotate(time * 1.6);
+          const spikeLen = blastR * 1.18;
+          for (let si = 0; si < 12; si++) {
+            const a = (si * Math.PI * 2) / 12;
+            const len = si % 2 === 0 ? spikeLen : spikeLen * 0.72;
+            const baseW = si % 2 === 0 ? 7 : 4.5;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.fillStyle = si % 3 === 0
+              ? `rgba(254, 240, 138, ${(0.62 * sphereFade).toFixed(2)})`
+              : si % 3 === 1
+                ? `rgba(125, 211, 252, ${(0.62 * sphereFade).toFixed(2)})`
+                : `rgba(232, 121, 249, ${(0.54 * sphereFade).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.moveTo(0, -baseW);
+            ctx.lineTo(len, 0);
+            ctx.lineTo(0, baseW);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+
+          // 3 Staggered Concentric Spherical Shockwave Shells!
+          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.96 * sphereFade).toFixed(2)})`;
+          ctx.lineWidth = 4.4;
+          ctx.beginPath();
+          ctx.arc(sx, cy, blastR * 1.04, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(232, 121, 249, ${(0.90 * sphereFade).toFixed(2)})`;
+          ctx.lineWidth = 3.0;
+          ctx.beginPath();
+          ctx.arc(sx, cy, blastR * 0.80, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 * sphereFade).toFixed(2)})`;
           ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.ellipse(0, 0, blastR * 1.05, blastR * 0.34, 0, 0, Math.PI * 2);
+          ctx.arc(sx, cy, blastR * 0.52, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.restore();
+
+          // 2 Crossing Tilted Cosmic Orbital Rings (Supernova Galaxy Rings!)
+          for (const tilt of [-0.42, 0.42]) {
+            ctx.save();
+            ctx.translate(sx, cy);
+            ctx.rotate(tilt + (tilt < 0 ? p * 0.65 : -p * 0.65));
+            ctx.strokeStyle = tilt < 0
+              ? `rgba(254, 240, 138, ${(0.92 * sphereFade).toFixed(2)})`
+              : `rgba(56, 189, 248, ${(0.90 * sphereFade).toFixed(2)})`;
+            ctx.lineWidth = 3.0;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, blastR * 1.18, blastR * 0.34, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
         ctx.restore();
       } else if (fx.type === 'crystal_zap') {
