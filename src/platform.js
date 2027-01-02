@@ -166,7 +166,48 @@ class RetroSfx {
         this.playTone(587, 0.32, 'triangle', 0.08, 880);
         this.playTone(880, 0.38, 'sine', 0.075);
       }, 120);
+    } else if (type === 'cosmic_crystal') {
+      // Tier-6 Cosmic Crystal: twin diagonal rune-beam convergence + spherical cosmic blast + crystal stardust chimes!
+      this.playTone(440, 0.26, 'sine', 0.09, 1320);
+      this.playTone(660, 0.26, 'triangle', 0.07, 1760);
+      this.playNoiseBurst(0.22, { filterType: 'bandpass', freqStart: 1200, freqEnd: 3800, volume: 0.08, q: 2.0 });
+      setTimeout(() => {
+        // Spherical cosmic energy detonation!
+        this.playNoiseBurst(0.62, { filterType: 'lowpass', freqStart: 880, freqEnd: 62, volume: 0.23 });
+        this.playTone(124, 0.54, 'sawtooth', 0.12, 42);
+        this.playTone(248, 0.42, 'triangle', 0.09, 76);
+      }, 115);
+      [880, 1175, 1397, 1760, 2093].forEach((n, i) => {
+        setTimeout(() => {
+          this.playTone(n, 0.24, 'sine', 0.065);
+          this.playTone(n * 1.5, 0.16, 'triangle', 0.03);
+        }, 145 + i * 58);
+      });
     }
+  }
+
+  playLineSnap() {
+    // Sharp taut line TWANG + SNAP crack + low drop!
+    this.playNoiseBurst(0.12, { filterType: 'bandpass', freqStart: 3200, freqEnd: 780, volume: 0.24, q: 1.8 });
+    this.playTone(980, 0.10, 'sawtooth', 0.13, 180);
+    setTimeout(() => {
+      this.playTone(210, 0.28, 'sawtooth', 0.11, 72);
+      this.playNoiseBurst(0.22, { filterType: 'lowpass', freqStart: 360, freqEnd: 70, volume: 0.16 });
+    }, 65);
+  }
+
+  playAltarCraft() {
+    // Majestic Ancient Rune Altar crafting crescendo + cosmic burst + royal chord!
+    [330, 440, 554, 659, 880, 1109, 1318, 1760].forEach((n, i) => {
+      setTimeout(() => {
+        this.playTone(n, 0.26, 'triangle', 0.085);
+        this.playTone(n * 1.5, 0.20, 'sine', 0.045);
+      }, i * 65);
+    });
+    setTimeout(() => {
+      this.playNoiseBurst(0.70, { filterType: 'lowpass', freqStart: 980, freqEnd: 70, volume: 0.22 });
+      this.playTone(130, 0.55, 'sawtooth', 0.10, 48);
+    }, 340);
   }
 
   playBossHook(isSecret = false) {

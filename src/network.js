@@ -11,7 +11,7 @@ function lerp(a, b, t) {
 }
 
 const VALID_SKIN_IDS = new Set(CHARACTER_SKINS.map((s) => s.id));
-const VALID_ISLAND_IDS = new Set(['chibi', 'rawa', 'sakura']);
+const VALID_ISLAND_IDS = new Set(['chibi', 'rawa', 'sakura', 'goa']);
 
 export function createNetworkManager(platform, store, callbacks = {}) {
   const remotePlayers = new Map(); // playerId -> interpolated peer state

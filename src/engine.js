@@ -8,6 +8,7 @@ import {
   WORLD,
   RODS,
   ROD_SKINS,
+  COSMIC_CRAFT_RECIPE,
   ISLANDS,
   CHARACTER_SKINS,
   PETS,
@@ -104,7 +105,7 @@ export function createGameEngine(platform) {
 
   let buttons = [];
   let moveRects = { left: null, right: null };
-  let worldHotspots = { rodShop: null, fishShop: null, boat: null };
+  let worldHotspots = { rodShop: null, fishShop: null, boat: null, altar: null };
 
   // Fishing state machine: 'idle' | 'casting' | 'waiting' | 'bite' | 'reeling'
   const fishing = {
@@ -132,6 +133,9 @@ export function createGameEngine(platform) {
     progress: 0.36,
     catchCooldown: 0,
     bossBurstTimer: 0,
+    lineSnapChecked50: false,
+    lineSnapChecked80: false,
+    lineSnapWarning: false,
   };
 
   // Normalized reference pier height so bobber water depth matches across all screen heights
@@ -250,11 +254,18 @@ export function createGameEngine(platform) {
   }
 
   function isAtFishShop() {
+    if (store.getCurrentIsland().id === 'goa') return false;
     return Math.abs(player.x - WORLD.fishShopX) <= WORLD.interactRadius;
   }
 
   function isAtRodShop() {
+    if (store.getCurrentIsland().id === 'goa') return false;
     return Math.abs(player.x - WORLD.rodShopX) <= WORLD.interactRadius;
+  }
+
+  function isAtAltar() {
+    if (store.getCurrentIsland().id !== 'goa') return false;
+    return Math.abs(player.x - WORLD.altarX) <= WORLD.interactRadius + 24;
   }
 
   function isOnPier() {
@@ -406,13 +417,25 @@ export function createGameEngine(platform) {
     }
   }
 
-  function spawnRodSplashVFX(worldX, waterY, rodSkinId) {
-    if (!rodSkinId || rodSkinId === 'none') return;
-    const fxMap = { thunder: 'lightning', arcane: 'magic', beam: 'beam', dragon: 'dragon' };
-    const type = fxMap[rodSkinId];
+  function spawnRodSplashVFX(worldX, waterY, rodSkinId, rodId = null) {
+    let type = null;
+    if (rodSkinId && rodSkinId !== 'none') {
+      const fxMap = { thunder: 'lightning', arcane: 'magic', beam: 'beam', dragon: 'dragon' };
+      type = fxMap[rodSkinId] || null;
+    } else if (rodId === 'crystal_cosmic') {
+      type = 'cosmic_crystal';
+    }
     if (!type) return;
 
-    const maxLife = type === 'lightning' ? 0.95 : type === 'magic' ? 1.55 : type === 'beam' ? 1.35 : 1.90;
+    const maxLife = type === 'lightning'
+      ? 0.95
+      : type === 'magic'
+        ? 1.55
+        : type === 'beam'
+          ? 1.35
+          : type === 'cosmic_crystal'
+            ? 2.05
+            : 1.90;
     // Pre-generate jagged lightning segments & branches for thunder strike
     let bolt = null;
     let branches = null;
@@ -440,7 +463,7 @@ export function createGameEngine(platform) {
       branches,
     });
 
-    if (type === 'dragon') {
+    if (type === 'dragon' || type === 'cosmic_crystal') {
       screenShake = Math.max(screenShake, 7.5);
     } else if (type === 'beam') {
       screenShake = Math.max(screenShake, 5.5);
@@ -450,6 +473,32 @@ export function createGameEngine(platform) {
       screenShake = Math.max(screenShake, 3.5);
     }
     platform.sfx.playRodSplashFX?.(type);
+
+    if (type === 'cosmic_crystal') {
+      // Spherical burst of cosmic stars & shimmering nebula stardust!
+      const starPal = ['#ffffff', '#38bdf8', '#c084fc', '#fde047', '#e879f9', '#7dd3fc'];
+      for (let i = 0; i < 54; i++) {
+        const isStar = i < 24;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = isStar ? (55 + Math.random() * 145) : (26 + Math.random() * 108);
+        particles.push({
+          x: worldX + (Math.random() * 18 - 9),
+          y: waterY + (Math.random() * 12 - 6),
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd * 0.85 - (isStar ? 22 : 12),
+          size: isStar ? (4 + Math.floor(Math.random() * 4)) : (2 + Math.floor(Math.random() * 3)),
+          shape: isStar ? 'star' : 'square',
+          color: starPal[i % starPal.length],
+          life: (isStar ? 0.95 : 1.15) + Math.random() * 0.65,
+          maxLife: 1.8,
+          gravity: isStar ? 24 : -18,
+        });
+      }
+      spawnRipple(worldX, waterY, 82);
+      spawnRipple(worldX, waterY, 52);
+      spawnRipple(worldX, waterY, 108);
+      return;
+    }
 
     const pal = type === 'lightning'
       ? ['#ffffff', '#38bdf8', '#fde047', '#7dd3fc']
@@ -598,15 +647,20 @@ export function createGameEngine(platform) {
 
     fishing.hooked = caught;
     fishing.phase = 'reeling';
-    fishing.zoneSize = clamp(rod.zoneSize - caught.species.difficulty * 0.06, 0.22, 0.46);
+    const inGoa = store.getCurrentIsland().id === 'goa';
+    const underTier6 = rod.tier < 6;
+    fishing.zoneSize = clamp(rod.zoneSize - caught.species.difficulty * 0.06 - (inGoa && underTier6 ? 0.03 : 0), 0.20, 0.48);
     fishing.zonePos = 0.5;
     fishing.zoneVel = 0;
     fishing.fishPos = 0.5;
     fishing.fishVel = 0;
     fishing.fishTarget = 0.34 + Math.random() * 0.32;
-    fishing.fishRetargetTimer = 1.25;
+    fishing.fishRetargetTimer = inGoa && underTier6 ? 0.82 : 1.25;
     fishing.progress = clamp(0.38 - (rarity.order - 1) * 0.035, 0.20, 0.38);
     fishing.splashGlow = 1.0;
+    fishing.lineSnapChecked50 = false;
+    fishing.lineSnapChecked80 = false;
+    fishing.lineSnapWarning = Boolean(inGoa && underTier6 && rarity.order >= 7);
 
     net.notifyFishingPhaseChanged();
     spawnSplash(fishing.bobberX, fishing.bobberY, 14, rarity.color);
@@ -638,13 +692,16 @@ export function createGameEngine(platform) {
     fishing.catchCooldown = 2.0;
     player.happyTimer = 2.2;
 
-    // Launch spinning fish upward into the frameless upper-screen showcase (auto-stored in bucket!)
+    // Launch spinning fish/material upward into the frameless upper-screen showcase!
     catchShowcase = {
       species: caught.species,
       kg: caught.kg,
       points: caught.points,
       isNew: result.isNew,
       isRecordKg: result.isRecordKg,
+      isMaterial: Boolean(result.isMaterial),
+      materialKey: result.materialKey || null,
+      materialTotal: result.materialTotal || 0,
       startWorldX: launchWorldX,
       startY: launchY,
       elapsed: 0,
@@ -662,7 +719,17 @@ export function createGameEngine(platform) {
       screenShake = Math.max(screenShake, 5.5);
     }
     spawnCelebration(player.x, height * 0.44, rarity.color);
-    addFloatText(width * 0.5, height * 0.40, `+${caught.points} POIN • MASUK TAS!`, '#fef08a');
+    if (result.isMaterial) {
+      const targetNeed = result.materialKey === 'blueRunes' ? COSMIC_CRAFT_RECIPE.blueRunes : COSMIC_CRAFT_RECIPE.goldCrystals;
+      addFloatText(
+        width * 0.5,
+        height * 0.40,
+        `+1 ${caught.species.name.toUpperCase()} (${result.materialTotal}/${targetNeed}) • INVENTORY!`,
+        result.materialKey === 'blueRunes' ? '#38bdf8' : '#fde047'
+      );
+    } else {
+      addFloatText(width * 0.5, height * 0.40, `+${caught.points} POIN • MASUK TAS!`, '#fef08a');
+    }
     if (rarity.order >= 6) {
       platform.sfx.playBossFinisher?.(rarity.order >= 7);
     } else {
@@ -671,17 +738,24 @@ export function createGameEngine(platform) {
     platform.vibrate('heavy');
   }
 
-  function failCatch(reasonText = 'Ikan lepas!') {
+  function failCatch(reasonText = 'Ikan lepas!', isLineSnap = false) {
     const { width, height } = platform.getSize();
     const sx = clamp((fishing.bobberX || player.x) - camX, 60, width - 60);
-    addFloatText(sx, (fishing.bobberY || height * 0.68) - 18, reasonText, '#fb7185');
-    spawnSplash(fishing.bobberX || player.x, fishing.bobberY || height * 0.68, 8, '#94a3b8');
+    addFloatText(isLineSnap ? width * 0.5 : sx, (fishing.bobberY || height * 0.68) - 22, reasonText, isLineSnap ? '#f87171' : '#fb7185');
+    spawnSplash(fishing.bobberX || player.x, fishing.bobberY || height * 0.68, isLineSnap ? 18 : 8, isLineSnap ? '#f87171' : '#94a3b8');
+    if (isLineSnap) {
+      screenShake = Math.max(screenShake, 11);
+      platform.sfx.playLineSnap?.();
+      platform.vibrate('heavy');
+    } else {
+      platform.sfx.playFail();
+      platform.vibrate('light');
+    }
     fishing.phase = 'idle';
     fishing.hooked = null;
     fishing.splashGlow = 0;
+    fishing.lineSnapWarning = false;
     net.notifyFishingPhaseChanged();
-    platform.sfx.playFail();
-    platform.vibrate('light');
   }
 
   function update(dt) {
@@ -865,8 +939,8 @@ export function createGameEngine(platform) {
           if (onScreen) {
             spawnBobberSplash(waterX, waterY, rpBobberId);
             spawnRipple(waterX, waterY, 34);
-            if (rp.rodSkinId && rp.rodSkinId !== 'none') {
-              spawnRodSplashVFX(waterX, waterY, rp.rodSkinId);
+            if ((rp.rodSkinId && rp.rodSkinId !== 'none') || rp.rodId === 'crystal_cosmic') {
+              spawnRodSplashVFX(waterX, waterY, rp.rodSkinId, rp.rodId);
             }
           }
         }
@@ -1032,8 +1106,9 @@ export function createGameEngine(platform) {
         spawnBobberSplash(fishing.targetX, fishing.targetY, equippedBobberId);
         spawnRipple(fishing.targetX, fishing.targetY, 34);
         const myRodSkin = store.state.equippedRodSkinId || 'none';
-        if (myRodSkin !== 'none') {
-          spawnRodSplashVFX(fishing.targetX, fishing.targetY, myRodSkin);
+        const myRodId = store.state.equippedRodId || 'bamboo';
+        if (myRodSkin !== 'none' || myRodId === 'crystal_cosmic') {
+          spawnRodSplashVFX(fishing.targetX, fishing.targetY, myRodSkin, myRodId);
           platform.vibrate('medium');
         }
       }
@@ -1070,9 +1145,11 @@ export function createGameEngine(platform) {
       const rod = store.getEquippedRod();
       const diff = fishing.hooked.species.difficulty;
       const rarity = RARITIES[fishing.hooked.species.rarity];
+      const inGoa = store.getCurrentIsland().id === 'goa';
+      const isGoaHard = inGoa && rod.tier < 6;
 
       const holdActive = isHolding || platform.isKeyDown('Space');
-      const heavyDrag = 1 - rarity.weightPull * 0.45;
+      const heavyDrag = (1 - rarity.weightPull * 0.45) * (isGoaHard ? 0.88 : 1.0);
       const accel = holdActive ? (1.42 * heavyDrag) : (-1.26 - rarity.weightPull * 0.25);
       const maxZoneVel = 0.72 * (1 - rarity.weightPull * 0.22);
 
@@ -1093,28 +1170,47 @@ export function createGameEngine(platform) {
 
       fishing.fishRetargetTimer -= dt;
       if (fishing.fishRetargetTimer <= 0) {
-        const span = 0.22 + diff * 0.34;
+        const span = (0.22 + diff * 0.34) * (isGoaHard ? 1.24 : 1.0);
         const step = (Math.random() * 2 - 1) * span;
-        fishing.fishTarget = clamp(fishing.fishPos + step, 0.10, 0.90);
-        if (Math.abs(fishing.fishTarget - fishing.fishPos) < 0.10) {
-          fishing.fishTarget = fishing.fishPos > 0.5 ? 0.25 : 0.75;
+        fishing.fishTarget = clamp(fishing.fishPos + step, 0.09, 0.91);
+        if (Math.abs(fishing.fishTarget - fishing.fishPos) < (isGoaHard ? 0.16 : 0.10)) {
+          fishing.fishTarget = fishing.fishPos > 0.5 ? 0.20 : 0.80;
         }
-        fishing.fishRetargetTimer = clamp(1.55 - diff * 0.60 + Math.random() * 0.55, 0.80, 2.0);
+        const baseRetarget = clamp(1.55 - diff * 0.60 + Math.random() * 0.55, 0.80, 2.0);
+        fishing.fishRetargetTimer = isGoaHard ? clamp(baseRetarget * 0.62, 0.45, 1.25) : baseRetarget;
       }
 
-      const maxFishSpeed = 0.15 + diff * 0.27;
-      const desiredVel = clamp((fishing.fishTarget - fishing.fishPos) * 2.0, -maxFishSpeed, maxFishSpeed);
-      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * 3.6));
+      const maxFishSpeed = (0.15 + diff * 0.27) * (isGoaHard ? 1.36 : 1.0);
+      const desiredVel = clamp((fishing.fishTarget - fishing.fishPos) * (isGoaHard ? 2.55 : 2.0), -maxFishSpeed, maxFishSpeed);
+      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * (isGoaHard ? 4.8 : 3.6)));
       fishing.fishPos = clamp(fishing.fishPos + fishing.fishVel * dt, 0.08, 0.92);
 
       const inZone = Math.abs(fishing.fishPos - fishing.zonePos) <= halfZone + 0.03;
-      const fillRate = (rod.catchPower + 0.04) * rarity.fillMult;
-      const drainRate = (0.075 + diff * 0.05) * rarity.drainMult;
+      const fillRate = (rod.catchPower + 0.04) * rarity.fillMult * (isGoaHard ? 0.68 : 1.0);
+      const drainRate = (0.075 + diff * 0.05) * rarity.drainMult * (isGoaHard ? 1.18 : 1.0);
 
       if (inZone) {
         fishing.progress += fillRate * dt;
       } else {
         fishing.progress -= drainRate * dt;
+      }
+
+      // Goa Kristal Secret Line-Snap Hazard if player's rod is below Tier 6!
+      if (isGoaHard && rarity.order >= 7) {
+        if (!fishing.lineSnapChecked50 && fishing.progress >= 0.52) {
+          fishing.lineSnapChecked50 = true;
+          if (Math.random() < 0.28) {
+            failCatch('⚡ TALI PUTUS! BUTUH JORAN TIER 6!', true);
+            return;
+          }
+        }
+        if (!fishing.lineSnapChecked80 && fishing.progress >= 0.80) {
+          fishing.lineSnapChecked80 = true;
+          if (Math.random() < 0.30) {
+            failCatch('⚡ TALI PUTUS! CRAFT KRISTAL KOSMIK!', true);
+            return;
+          }
+        }
       }
 
       const struggleAmp = 2.5 + rarity.order * 1.1;
@@ -1458,10 +1554,11 @@ export function createGameEngine(platform) {
     let isOverhead = false;
 
     if (kg >= 12) {
-      // Big / Giant trophy fish -> HELD ABOVE THE HEAD!!
+      // Big / Giant trophy fish -> HELD ABOVE THE HEAD!! (Goa 2x Mythic/Secret Giants scale up to 158px!)
       isOverhead = true;
-      const t = clamp((kg - 12) / 95, 0, 1);
-      drawW = Math.round(lerp(72, 118, Math.sqrt(t)));
+      const t = clamp((kg - 12) / 260, 0, 1);
+      const maxGiantW = sp.caveGiant ? 162 : 122;
+      drawW = Math.round(lerp(74, maxGiantW, Math.sqrt(t)));
       drawH = Math.round(drawW * 0.75);
       fx = screenX;
       fy = Math.round(footY - charSize - drawH * 0.36 + bobY + Math.sin(time * 4.0) * 2);
@@ -1821,13 +1918,16 @@ export function createGameEngine(platform) {
     }
 
     // 1. REAL PIXEL-ART SKY & DISTANT LANDSCAPE PNG (Per-Island Backdrop!)
+    const isGoa = island.id === 'goa';
     const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width, island.id);
     if (!drewSky) {
-      const skyBands = island.id === 'sakura'
-        ? ['#38bdf8', '#7dd3fc', '#bae6fd', '#fce7f3', '#fbcfe8', '#fed7aa']
-        : island.id === 'rawa'
-          ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
-          : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
+      const skyBands = isGoa
+        ? ['#090d24', '#0f172a', '#1e1b4b', '#312e81', '#1e3a8a', '#172554']
+        : island.id === 'sakura'
+          ? ['#38bdf8', '#7dd3fc', '#bae6fd', '#fce7f3', '#fbcfe8', '#fed7aa']
+          : island.id === 'rawa'
+            ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
+            : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
       const bandH = Math.ceil(horizonY / skyBands.length);
       skyBands.forEach((col, i) => {
         ctx.fillStyle = col;
@@ -1850,16 +1950,18 @@ export function createGameEngine(platform) {
       }
     }
 
-    // Animated Gliding Pixel Seagulls over the sky
-    for (const g of seagulls) {
-      const gx = Math.round(g.x - camX * 0.45);
-      if (gx < -20 || gx > width + 20) continue;
-      const gy = Math.round(g.yRatio * height + Math.sin(time * 2 + g.phase) * 4);
-      const wingUp = Math.sin(time * 7 + g.phase) > 0;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(gx, gy, 4, 3);
-      ctx.fillRect(gx - 5, wingUp ? gy - 3 : gy + 1, 5, 2);
-      ctx.fillRect(gx + 4, wingUp ? gy - 3 : gy + 1, 5, 2);
+    // Animated Gliding Pixel Seagulls over outdoor skies (skipped inside underground Goa Kristal!)
+    if (!isGoa) {
+      for (const g of seagulls) {
+        const gx = Math.round(g.x - camX * 0.45);
+        if (gx < -20 || gx > width + 20) continue;
+        const gy = Math.round(g.yRatio * height + Math.sin(time * 2 + g.phase) * 4);
+        const wingUp = Math.sin(time * 7 + g.phase) > 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(gx, gy, 4, 3);
+        ctx.fillRect(gx - 5, wingUp ? gy - 3 : gy + 1, 5, 2);
+        ctx.fillRect(gx + 4, wingUp ? gy - 3 : gy + 1, 5, 2);
+      }
     }
 
     // 2. DEEP RICH PIXEL OCEAN / CRYSTAL LAGOON (Per-Island Palette!)
@@ -1914,16 +2016,16 @@ export function createGameEngine(platform) {
       ctx.fillRect(tailX, sy - 6, 5, 12);
     }
 
-    // 3. GRAND PIXEL TERRAIN — BEACH ISLAND vs RAWA LAGOON vs SAKURA ZEN STONE TERRACE!
+    // 3. GRAND PIXEL TERRAIN — BEACH ISLAND vs RAWA LAGOON vs SAKURA ZEN TERRACE vs GOA KRISTAL!
     const isRawa = island.id === 'rawa';
     const isSakura = island.id === 'sakura';
     const islandDrawX = -24 - camX;
     const islandDrawW = 735;
-    const islandDrawH = isSakura ? 170 : 200;
-    const islandTopY = isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
+    const islandDrawH = isGoa ? 148 : isSakura ? 170 : 200;
+    const islandTopY = isGoa ? (islandGroundY - 22) : isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
 
-    // Gentle animated sea foam along beach/lagoon shoreline (skipped on Sakura stone terrace!)
-    if (!isSakura) {
+    // Gentle animated sea foam along beach/lagoon shoreline (skipped on Sakura stone terrace & Goa!)
+    if (!isSakura && !isGoa) {
       const foamShift = Math.round(Math.sin(time * 2.4) * 3);
       ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
       ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
@@ -1931,114 +2033,174 @@ export function createGameEngine(platform) {
 
     const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH, island.id);
     if (!drewIsland) {
-      ctx.fillStyle = isSakura ? '#57534e' : isRawa ? '#0f766e' : '#15803d';
+      ctx.fillStyle = isGoa ? '#1e1b4b' : isSakura ? '#57534e' : isRawa ? '#0f766e' : '#15803d';
       ctx.fillRect(Math.round(-camX), islandGroundY - 82, WORLD.islandEndX, 82);
-      ctx.fillStyle = isSakura ? '#a8a29e' : isRawa ? '#99f6e4' : '#fde68a';
+      ctx.fillStyle = isGoa ? '#312e81' : isSakura ? '#a8a29e' : isRawa ? '#99f6e4' : '#fde68a';
       ctx.fillRect(Math.round(-camX), islandGroundY, WORLD.islandEndX, 46);
     }
 
-    // Floating blooming Lotus Lily Pads on Pulau Rawa Kristal lagoon!
-    if (isRawa) {
-      for (const pad of rawaLotusPads) {
-        drawRawaLotusPad(pad.x, pierY + pad.yOff, pad.pink, pad.phase);
+    if (isGoa) {
+      // === GOA KRISTAL KOSMIK: NO SHOPS, NO NPCs — ONLY CRYSTAL PROPS & ANCIENT RUNE ALTAR! ===
+      drawSoftShadow(106 - camX, islandGroundY + 12, 42, 9, 0.9, 0.8);
+      sprites.drawGoaProp(ctx, 'crystal', 106 - camX, islandGroundY + 14, 152);
+      drawSoftShadow(204 - camX, islandGroundY + 12, 28, 7, 0.9, 0.7);
+      sprites.drawGoaProp(ctx, 'mushroom', 204 - camX, islandGroundY + 14, 88);
+      drawSoftShadow(254 - camX, islandGroundY + 12, 22, 6, 0.9, 0.7);
+      sprites.drawGoaProp(ctx, 'lantern', 254 - camX, islandGroundY + 14, 106);
+
+      drawSoftShadow(460 - camX, islandGroundY + 12, 22, 6, 0.9, 0.7);
+      sprites.drawGoaProp(ctx, 'lantern', 460 - camX, islandGroundY + 14, 106);
+      drawSoftShadow(528 - camX, islandGroundY + 12, 28, 7, 0.9, 0.7);
+      sprites.drawGoaProp(ctx, 'mushroom', 528 - camX, islandGroundY + 14, 84, true);
+      drawSoftShadow(602 - camX, islandGroundY + 12, 36, 8, 0.9, 0.8);
+      sprites.drawGoaProp(ctx, 'crystal', 602 - camX, islandGroundY + 14, 132, true);
+
+      // GRAND ANCIENT RUNE CRAFTING ALTAR (Tier 6 Joran Kristal Kosmik!)
+      const altarScreenX = Math.round(WORLD.altarX - camX);
+      const altarFootY = islandGroundY + 18;
+      const nearAltar = isAtAltar();
+      const ownsCosmic = store.state.ownedRodIds.includes(COSMIC_CRAFT_RECIPE.rodId);
+      worldHotspots.altar = { x: altarScreenX - 96, y: altarFootY - 196, w: 192, h: 198 };
+
+      // Mystical pulsing rune aura behind the Altar
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const altarPulse = 0.82 + 0.18 * Math.sin(time * 3.4);
+      drawRadialGlow(
+        altarScreenX,
+        altarFootY - 94,
+        Math.round(108 * altarPulse),
+        'rgba(56, 189, 248, 0.34)',
+        'rgba(168, 85, 247, 0.16)'
+      );
+      ctx.restore();
+
+      drawSoftShadow(altarScreenX, altarFootY - 4, 84, 14, 1.0, 0.9);
+      sprites.drawGoaStructure(ctx, 'altar', altarScreenX, altarFootY, 212);
+
+      // Floating holographic Tier-6 Cosmic Crystal Rod levitating over the Altar!
+      const rodHoverY = altarFootY - 118 + Math.sin(time * 3.2) * 5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawRadialGlow(altarScreenX, rodHoverY, 40, 'rgba(192, 132, 252, 0.45)', 'rgba(56, 189, 248, 0.12)');
+      ctx.restore();
+      sprites.drawRodIcon(ctx, 'crystal_cosmic', altarScreenX, rodHoverY, 64);
+
+      if (altarScreenX > -120 && altarScreenX < width + 120) {
+        const tagW = 148;
+        const tagY = altarFootY - 216;
+        drawPixelBox(altarScreenX - tagW / 2, tagY, tagW, 20, 'rgba(15, 23, 42, 0.90)', nearAltar ? '#fde047' : '#38bdf8');
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ownsCosmic ? '#4ade80' : nearAltar ? '#fde047' : '#7dd3fc';
+        ctx.fillText(ownsCosmic ? '✦ ALTAR RUNE (TERBUKA)' : '✦ ALTAR RUNE • TIER 6 ✦', altarScreenX, tagY + 10);
       }
-    }
-
-    // TALL REAL PNG TREES framing the area (Beach Palms | Crystal Trees | Blooming Sakura Trees!)
-    const treeKey = isSakura ? 'sakura_tree' : isRawa ? 'rawa_tree' : 'palm';
-    drawSoftShadow(124 - camX, islandGroundY + 3, 34, 8, 0.9, 1.3);
-    drawSoftShadow(370 - camX, islandGroundY - 6, 40, 9, 0.85, 1.4);
-    drawSoftShadow(606 - camX, islandGroundY + 5, 32, 8, 0.9, 1.3);
-    sprites.drawBuilding(ctx, treeKey, 124 - camX, islandGroundY + 2, isSakura ? 236 : 224, true, Math.sin(time * 1.4) * 0.018);
-    sprites.drawBuilding(ctx, treeKey, 370 - camX, islandGroundY - 8, isSakura ? 296 : 286, false, Math.sin(time * 1.6 + 1.5) * 0.016);
-    sprites.drawBuilding(ctx, treeKey, 606 - camX, islandGroundY + 4, isSakura ? 232 : 218, false, Math.sin(time * 1.5 + 3.0) * 0.018);
-
-    // Left Landmark: Beach Lighthouse | Mystic Crystal Tower | 3-Tier Vermilion Sakura Pagoda!
-    const lhX = Math.round(70 - camX);
-    drawSoftShadow(lhX, islandGroundY + 14, 58, 12, 1.0, 1.3);
-    sprites.drawBuilding(
-      ctx,
-      isSakura ? 'sakura_pagoda' : isRawa ? 'rawa_tower' : 'lighthouse',
-      lhX,
-      islandGroundY + (isSakura ? 14 : 22),
-      isSakura ? 286 : 276
-    );
-    if (isRawa) {
-      drawRawaCrystalCluster(148, islandGroundY + 10, 1.05, true);
-      drawRawaCrystalCluster(372, islandGroundY + 8, 1.15, false);
-      drawRawaCrystalCluster(596, islandGroundY + 12, 1.05, true);
-    } else if (isSakura) {
-      // Mossy Stone Toro Lanterns & Shishi-Odoshi Bamboo Fountain along the Zen Terrace!
-      drawSoftShadow(142 - camX, islandGroundY + 10, 18, 5, 0.9, 0.8);
-      sprites.drawSakuraProp(ctx, 'lantern', 142 - camX, islandGroundY + 12, 82);
-      drawSoftShadow(372 - camX, islandGroundY + 10, 18, 5, 0.9, 0.8);
-      sprites.drawSakuraProp(ctx, 'lantern', 372 - camX, islandGroundY + 12, 82);
-      drawSoftShadow(584 - camX, islandGroundY + 12, 26, 6, 0.95, 0.8);
-      sprites.drawSakuraProp(ctx, 'fountain', 584 - camX, islandGroundY + 15, 86);
-    }
-
-    // Cozy Festive String Lights (Warm Beach | Mystic Crystal | Festive Sakura Shrine Lanterns!)
-    drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5, island.id);
-    drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6, island.id);
-    drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6, island.id);
-
-    // SCALED-UP REAL PNG BUILDINGS + PER-ISLAND UNIQUE CHIBI SHOPKEEPERS!
-    drawPNGShop({
-      worldX: WORLD.rodShopX,
-      groundY: islandGroundY + 2,
-      buildingKey: isSakura ? 'sakura_rod_shop' : isRawa ? 'rawa_rod_shop' : 'rod_shop',
-      npcKey: isSakura ? 'master_kenji' : isRawa ? 'mbah_kris' : 'pak_tono',
-      title: isSakura ? 'KEDAI BAMBU' : isRawa ? 'PONDOK KRISTAL' : 'TOKO JORAN',
-      keeperName: isSakura ? 'Master Kenji' : isRawa ? 'Mbah Kristal' : 'Pak Tono',
-      accent: isSakura ? '#f472b6' : isRawa ? '#c084fc' : '#fb923c',
-      isRodShop: true,
-      isNear: isAtRodShop(),
-    });
-
-    drawPNGShop({
-      worldX: WORLD.fishShopX,
-      groundY: islandGroundY + 2,
-      buildingKey: isSakura ? 'sakura_fish_shop' : isRawa ? 'rawa_fish_shop' : 'fish_shop',
-      npcKey: isSakura ? 'chef_hana' : isRawa ? 'mbok_teratai' : 'bu_sari',
-      title: isSakura ? 'WARUNG KOI' : isRawa ? 'PASAR TERATAI' : 'PASAR IKAN',
-      keeperName: isSakura ? 'Chef Hana' : isRawa ? 'Mbok Teratai' : 'Bu Sari',
-      accent: isSakura ? '#fb7185' : isRawa ? '#2dd4bf' : '#38bdf8',
-      isRodShop: false,
-      isNear: isAtFishShop(),
-    });
-
-    // Area Junction Landmark: Vermilion Torii Gate on Sakura Shrine vs Wooden Signpost on Beach/Rawa!
-    const signX = Math.round(WORLD.pierStartX - 20 - camX);
-    if (isSakura) {
-      drawSoftShadow(signX, pierY + 12, 34, 7, 0.9, 0.9);
-      sprites.drawSakuraProp(ctx, 'torii', signX, pierY + 15, 132);
-      drawPixelBox(signX - 48, pierY - 126, 96, 16, 'rgba(15, 23, 42, 0.84)', '#f472b6');
-      ctx.fillStyle = '#fce7f3';
-      ctx.font = `bold 9px ${FONT_FAMILY}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('◀ KUIL | JEMBATAN ▶', signX, pierY - 118);
     } else {
-      drawSoftShadow(signX, pierY + 12, 18, 5, 0.85, 0.8);
-      const drewSign = sprites.drawDockProp(ctx, 'signpost', signX, pierY + 14, 72);
-      if (!drewSign) {
-        ctx.fillStyle = '#451a03';
-        ctx.fillRect(signX - 2, pierY - 42, 5, 46);
+      // Floating blooming Lotus Lily Pads on Pulau Rawa Kristal lagoon!
+      if (isRawa) {
+        for (const pad of rawaLotusPads) {
+          drawRawaLotusPad(pad.x, pierY + pad.yOff, pad.pink, pad.phase);
+        }
       }
-      drawPixelBox(signX - 44, pierY - 68, 88, 16, 'rgba(15, 23, 42, 0.82)', '#b45309');
-      ctx.fillStyle = '#fef3c7';
-      ctx.font = `bold 9px ${FONT_FAMILY}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('◀ TOKO | DERMAGA ▶', signX, pierY - 60);
+
+      // TALL REAL PNG TREES framing the area (Beach Palms | Crystal Trees | Blooming Sakura Trees!)
+      const treeKey = isSakura ? 'sakura_tree' : isRawa ? 'rawa_tree' : 'palm';
+      drawSoftShadow(124 - camX, islandGroundY + 3, 34, 8, 0.9, 1.3);
+      drawSoftShadow(370 - camX, islandGroundY - 6, 40, 9, 0.85, 1.4);
+      drawSoftShadow(606 - camX, islandGroundY + 5, 32, 8, 0.9, 1.3);
+      sprites.drawBuilding(ctx, treeKey, 124 - camX, islandGroundY + 2, isSakura ? 236 : 224, true, Math.sin(time * 1.4) * 0.018);
+      sprites.drawBuilding(ctx, treeKey, 370 - camX, islandGroundY - 8, isSakura ? 296 : 286, false, Math.sin(time * 1.6 + 1.5) * 0.016);
+      sprites.drawBuilding(ctx, treeKey, 606 - camX, islandGroundY + 4, isSakura ? 232 : 218, false, Math.sin(time * 1.5 + 3.0) * 0.018);
+
+      // Left Landmark: Beach Lighthouse | Mystic Crystal Tower | 3-Tier Vermilion Sakura Pagoda!
+      const lhX = Math.round(70 - camX);
+      drawSoftShadow(lhX, islandGroundY + 14, 58, 12, 1.0, 1.3);
+      sprites.drawBuilding(
+        ctx,
+        isSakura ? 'sakura_pagoda' : isRawa ? 'rawa_tower' : 'lighthouse',
+        lhX,
+        islandGroundY + (isSakura ? 14 : 22),
+        isSakura ? 286 : 276
+      );
+      if (isRawa) {
+        drawRawaCrystalCluster(148, islandGroundY + 10, 1.05, true);
+        drawRawaCrystalCluster(372, islandGroundY + 8, 1.15, false);
+        drawRawaCrystalCluster(596, islandGroundY + 12, 1.05, true);
+      } else if (isSakura) {
+        // Mossy Stone Toro Lanterns & Shishi-Odoshi Bamboo Fountain along the Zen Terrace!
+        drawSoftShadow(142 - camX, islandGroundY + 10, 18, 5, 0.9, 0.8);
+        sprites.drawSakuraProp(ctx, 'lantern', 142 - camX, islandGroundY + 12, 82);
+        drawSoftShadow(372 - camX, islandGroundY + 10, 18, 5, 0.9, 0.8);
+        sprites.drawSakuraProp(ctx, 'lantern', 372 - camX, islandGroundY + 12, 82);
+        drawSoftShadow(584 - camX, islandGroundY + 12, 26, 6, 0.95, 0.8);
+        sprites.drawSakuraProp(ctx, 'fountain', 584 - camX, islandGroundY + 15, 86);
+      }
+
+      // Cozy Festive String Lights (Warm Beach | Mystic Crystal | Festive Sakura Shrine Lanterns!)
+      drawStringLights(92, islandGroundY - 188, WORLD.rodShopX - 96, islandGroundY - 152, 5, island.id);
+      drawStringLights(WORLD.rodShopX + 96, islandGroundY - 152, WORLD.fishShopX - 102, islandGroundY - 148, 6, island.id);
+      drawStringLights(WORLD.fishShopX + 102, islandGroundY - 148, WORLD.pierStartX + 34, pierY - 82, 6, island.id);
+
+      // SCALED-UP REAL PNG BUILDINGS + PER-ISLAND UNIQUE CHIBI SHOPKEEPERS!
+      drawPNGShop({
+        worldX: WORLD.rodShopX,
+        groundY: islandGroundY + 2,
+        buildingKey: isSakura ? 'sakura_rod_shop' : isRawa ? 'rawa_rod_shop' : 'rod_shop',
+        npcKey: isSakura ? 'master_kenji' : isRawa ? 'mbah_kris' : 'pak_tono',
+        title: isSakura ? 'KEDAI BAMBU' : isRawa ? 'PONDOK KRISTAL' : 'TOKO JORAN',
+        keeperName: isSakura ? 'Master Kenji' : isRawa ? 'Mbah Kristal' : 'Pak Tono',
+        accent: isSakura ? '#f472b6' : isRawa ? '#c084fc' : '#fb923c',
+        isRodShop: true,
+        isNear: isAtRodShop(),
+      });
+
+      drawPNGShop({
+        worldX: WORLD.fishShopX,
+        groundY: islandGroundY + 2,
+        buildingKey: isSakura ? 'sakura_fish_shop' : isRawa ? 'rawa_fish_shop' : 'fish_shop',
+        npcKey: isSakura ? 'chef_hana' : isRawa ? 'mbok_teratai' : 'bu_sari',
+        title: isSakura ? 'WARUNG KOI' : isRawa ? 'PASAR TERATAI' : 'PASAR IKAN',
+        keeperName: isSakura ? 'Chef Hana' : isRawa ? 'Mbok Teratai' : 'Bu Sari',
+        accent: isSakura ? '#fb7185' : isRawa ? '#2dd4bf' : '#38bdf8',
+        isRodShop: false,
+        isNear: isAtFishShop(),
+      });
+
+      // Area Junction Landmark: Vermilion Torii Gate on Sakura Shrine vs Wooden Signpost on Beach/Rawa!
+      const signX = Math.round(WORLD.pierStartX - 20 - camX);
+      if (isSakura) {
+        drawSoftShadow(signX, pierY + 12, 34, 7, 0.9, 0.9);
+        sprites.drawSakuraProp(ctx, 'torii', signX, pierY + 15, 132);
+        drawPixelBox(signX - 48, pierY - 126, 96, 16, 'rgba(15, 23, 42, 0.84)', '#f472b6');
+        ctx.fillStyle = '#fce7f3';
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('◀ KUIL | JEMBATAN ▶', signX, pierY - 118);
+      } else {
+        drawSoftShadow(signX, pierY + 12, 18, 5, 0.85, 0.8);
+        const drewSign = sprites.drawDockProp(ctx, 'signpost', signX, pierY + 14, 72);
+        if (!drewSign) {
+          ctx.fillStyle = '#451a03';
+          ctx.fillRect(signX - 2, pierY - 42, 5, 46);
+        }
+        drawPixelBox(signX - 44, pierY - 68, 88, 16, 'rgba(15, 23, 42, 0.82)', '#b45309');
+        ctx.fillStyle = '#fef3c7';
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('◀ TOKO | DERMAGA ▶', signX, pierY - 60);
+      }
     }
 
-    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier on Chibi/Rawa vs Full-Width Red Temple Bridge on Sakura!)
+    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier | Sakura Red Bridge | Goa Crystal Stone Bridge!)
     const pierDrawX = WORLD.pierStartX - camX;
     const pierDrawW = WORLD.pierEndX - WORLD.pierStartX + 12;
-    const pierDrawH = isSakura ? 190 : 168;
-    const pierTopY = isSakura ? (pierY - 66) : (pierY - 94);
-    const shadeW = isSakura ? Math.max(pierDrawW, width - pierDrawX + 40) : Math.round(pierDrawW - 8);
+    const pierDrawH = isGoa ? 198 : isSakura ? 190 : 168;
+    const pierTopY = isGoa ? (pierY - 66) : isSakura ? (pierY - 66) : (pierY - 94);
+    const fullWidthBridge = isSakura || isGoa;
+    const shadeW = fullWidthBridge ? Math.max(pierDrawW, width - pierDrawX + 40) : Math.round(pierDrawW - 8);
 
     // Deep realistic cast shadow directly beneath the pier/bridge on the water
     const pierShade = ctx.createLinearGradient(0, pierY + 18, 0, pierY + 92);
@@ -2048,10 +2210,9 @@ export function createGameEngine(platform) {
     ctx.fillStyle = pierShade;
     ctx.fillRect(Math.round(pierDrawX + 4), pierY + 18, Math.round(shadeW), 74);
 
-    // REAL PNG Deck (drawn BEFORE the foreground boat so the boat is never hidden behind the bridge!)
+    // REAL PNG Deck (drawn BEFORE foreground boat/portal so travel trigger stays prominent!)
     let drewPier = false;
-    if (isSakura) {
-      // Tile seamlessly all the way past the right screen edge so the Sakura bridge NEVER looks cut off!
+    if (fullWidthBridge) {
       const segW = 592;
       const d1 = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, segW, pierDrawH, island.id);
       const d2 = sprites.drawPierDeck(ctx, pierDrawX + segW - 2, pierTopY, segW, pierDrawH, island.id);
@@ -2060,34 +2221,70 @@ export function createGameEngine(platform) {
       drewPier = sprites.drawPierDeck(ctx, pierDrawX, pierTopY, pierDrawW, pierDrawH, island.id);
     }
     if (!drewPier) {
-      drawPixelBox(pierDrawX, pierY, isSakura ? Math.max(pierDrawW, width - pierDrawX + 40) : pierDrawW, 30, '#92400e', '#451a03', '#b45309');
+      drawPixelBox(pierDrawX, pierY, fullWidthBridge ? Math.max(pierDrawW, width - pierDrawX + 40) : pierDrawW, 30, '#92400e', '#451a03', '#b45309');
     }
 
-    // REAL PNG Wooden Rowboat gently bobbing IN FRONT OF the deck/bridge + clickable Island Travel Hotspot!
-    const boatX = Math.round(WORLD.pierStartX + 172 - camX);
-    const boatBob = Math.round(Math.sin(time * 2.1) * 3.5);
-    const boatFootY = (isSakura ? (pierY + 132) : (pierY + 116)) + boatBob;
-    worldHotspots.boat = { x: boatX - 58, y: boatFootY - 88, w: 116, h: 98 };
-    drawSoftShadow(boatX, boatFootY - 8, 48, 9, 0.9, 0.6);
-    const drewBoat = sprites.drawDockProp(ctx, 'boat', boatX, boatFootY, 118);
-    if (!drewBoat) {
-      drawDockedBoat(WORLD.pierStartX + 172, boatFootY - 64);
+    // TRAVEL HUB: Glowing Ancient Crystal Portal inside Goa Kristal vs Wooden Rowboat on Outdoor Islands!
+    if (isGoa) {
+      const portalX = Math.round(WORLD.pierStartX + 74 - camX);
+      const portalFootY = pierY + 12;
+      worldHotspots.boat = { x: portalX - 66, y: portalFootY - 152, w: 132, h: 158 };
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pPulse = 0.85 + 0.15 * Math.sin(time * 4.2);
+      drawRadialGlow(portalX, portalFootY - 76, Math.round(86 * pPulse), 'rgba(56, 189, 248, 0.42)', 'rgba(168, 85, 247, 0.18)');
+      ctx.restore();
+      drawSoftShadow(portalX, portalFootY, 58, 10, 1.0, 0.8);
+      sprites.drawGoaStructure(ctx, 'portal', portalX, portalFootY, 158);
+      if (portalX > -80 && portalX < width + 80) {
+        drawPixelBox(portalX - 58, portalFootY - 166, 116, 18, 'rgba(15, 23, 42, 0.90)', '#c084fc');
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e9d5ff';
+        ctx.fillText('🌀 PORTAL PULAU', portalX, portalFootY - 157);
+      }
     } else {
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
-      ctx.fillRect(boatX - 44, boatFootY - 10, 88, 3);
-    }
-    if (boatX > -60 && boatX < width + 60) {
-      const tagTxt = '⛵ PINDAH PULAU';
-      drawPixelBox(boatX - 54, boatFootY, 108, 17, 'rgba(15, 23, 42, 0.86)', isSakura ? '#f472b6' : '#2dd4bf');
-      ctx.font = `bold 9px ${FONT_FAMILY}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = isSakura ? '#fbcfe8' : '#5eead4';
-      ctx.fillText(tagTxt, boatX, boatFootY + 9);
+      const boatX = Math.round(WORLD.pierStartX + 172 - camX);
+      const boatBob = Math.round(Math.sin(time * 2.1) * 3.5);
+      const boatFootY = (isSakura ? (pierY + 132) : (pierY + 116)) + boatBob;
+      worldHotspots.boat = { x: boatX - 58, y: boatFootY - 88, w: 116, h: 98 };
+      drawSoftShadow(boatX, boatFootY - 8, 48, 9, 0.9, 0.6);
+      const drewBoat = sprites.drawDockProp(ctx, 'boat', boatX, boatFootY, 118);
+      if (!drewBoat) {
+        drawDockedBoat(WORLD.pierStartX + 172, boatFootY - 64);
+      } else {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
+        ctx.fillRect(boatX - 44, boatFootY - 10, 88, 3);
+      }
+      if (boatX > -60 && boatX < width + 60) {
+        const tagTxt = '⛵ PINDAH PULAU';
+        drawPixelBox(boatX - 54, boatFootY, 108, 17, 'rgba(15, 23, 42, 0.86)', isSakura ? '#f472b6' : '#2dd4bf');
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isSakura ? '#fbcfe8' : '#5eead4';
+        ctx.fillText(tagTxt, boatX, boatFootY + 9);
+      }
     }
 
-    // Deck Props (Stone Lanterns on Sakura Bridge vs Bait Barrel on Beach/Rawa + Rawa Crystals!)
-    if (isSakura) {
+    // Deck Props & Ambient Particles per Area!
+    if (isGoa) {
+      drawSoftShadow(WORLD.pierEndX - 38 - camX, pierY + 12, 20, 5, 0.9, 0.7);
+      sprites.drawGoaProp(ctx, 'lantern', WORLD.pierEndX - 38 - camX, pierY + 14, 92);
+      // Drifting glowing bioluminescent cyan & violet crystal dust motes inside Goa Kristal!
+      for (const ff of rawaFireflies) {
+        const fx = Math.round(ff.x + Math.sin(time * 1.1 + ff.phase) * 18 - camX);
+        if (fx < -10 || fx > width + 10) continue;
+        const fy = Math.round(ff.yBase * height + Math.cos(time * 1.6 + ff.phase) * 14);
+        const alpha = 0.35 + 0.55 * Math.abs(Math.sin(time * 2.8 + ff.phase));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = ff.phase % 2 > 1 ? '#38bdf8' : '#c084fc';
+        ctx.fillRect(fx, fy, 3, 3);
+        ctx.restore();
+      }
+    } else if (isSakura) {
       drawSoftShadow(WORLD.pierStartX + 44 - camX, pierY + 12, 18, 5, 0.9, 0.7);
       sprites.drawSakuraProp(ctx, 'lantern', WORLD.pierStartX + 44 - camX, pierY + 14, 78);
       drawSoftShadow(WORLD.pierEndX - 38 - camX, pierY + 12, 18, 5, 0.9, 0.7);
@@ -2508,11 +2705,21 @@ export function createGameEngine(platform) {
       }
     }
 
-    // 9. Particles
+    // 9. Particles (square dust & crisp 4-point cosmic stars!)
     for (const pt of particles) {
       ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
       ctx.fillStyle = pt.color;
-      ctx.fillRect(Math.round(pt.x - camX), Math.round(pt.y), pt.size, pt.size);
+      const ptx = Math.round(pt.x - camX);
+      const pty = Math.round(pt.y);
+      if (pt.shape === 'star') {
+        const r = Math.max(2, Math.round(pt.size * 0.9));
+        ctx.fillRect(ptx - r, pty - 1, r * 2 + 1, 2);
+        ctx.fillRect(ptx - 1, pty - r, 2, r * 2 + 1);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ptx - 1, pty - 1, 2, 2);
+      } else {
+        ctx.fillRect(ptx, pty, pt.size, pt.size);
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -2867,6 +3074,177 @@ export function createGameEngine(platform) {
         // 5. Blazing impact flash dome on the water
         drawRadialGlow(sx, fx.waterY, 108 * fade + 22, `rgba(255, 251, 235, ${(0.88 * fade).toFixed(2)})`, `rgba(239, 68, 68, ${(0.42 * fade).toFixed(2)})`);
         ctx.restore();
+      } else if (fx.type === 'cosmic_crystal') {
+        // TIER-6 JORAN KRISTAL KOSMIK VFX:
+        // 1) Rotating cosmic magic circle under the bobber on the water
+        // 2) Left & Right tilted diagonal magic circles aiming straight at the bobber
+        // 3) Twin diagonal converging energy beams firing into the bobber
+        // 4) Spherical expanding cosmic energy explosion (membulat, BUKAN pillar!) + star dust!
+        const grow = Math.min(1, p * 4.2);
+        const beamAlpha = p < 0.72 ? clamp((1 - Math.max(0, p - 0.25) / 0.47), 0, 1) : 0;
+        const sphereT = clamp((p - 0.06) / 0.65, 0, 1);
+        const sphereEase = 1 - Math.pow(1 - sphereT, 3);
+        const sphereFade = clamp((1 - p) / 0.65, 0, 1);
+        const waterR = 72 * grow;
+        const spin = time * 3.6 + p * 4.0;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 1. Rotating Cosmic Magic Circle on the water directly beneath the bobber
+        ctx.save();
+        ctx.translate(sx, fx.waterY);
+        ctx.scale(1, 0.38);
+        ctx.rotate(spin);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.96 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, waterR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(192, 132, 252, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, waterR * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let tri = 0; tri < 2; tri++) {
+          ctx.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const a = (k * Math.PI * 2) / 3 + (tri * Math.PI) / 3;
+            const px = Math.cos(a) * waterR * 0.78;
+            const py = Math.sin(a) * waterR * 0.78;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = tri === 0
+            ? `rgba(125, 211, 252, ${(0.92 * fade).toFixed(2)})`
+            : `rgba(253, 224, 71, ${(0.88 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        }
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI * 2) / 8;
+          ctx.fillRect(Math.cos(a) * waterR * 0.89 - 3, Math.sin(a) * waterR * 0.89 - 3, 6, 6);
+        }
+        ctx.restore();
+
+        // 2 & 3. Left & Right Tilted Diagonal Magic Circles + Twin Converging Energy Beams -> Bobber!
+        const origins = [
+          { ox: sx - 102, oy: fx.waterY - 94, side: -1 },
+          { ox: sx + 102, oy: fx.waterY - 94, side: 1 },
+        ];
+        for (const orig of origins) {
+          const dx = sx - orig.ox;
+          const dy = fx.waterY - orig.oy;
+          const aimAngle = Math.atan2(dy, dx);
+          const circleR = 38 * grow;
+
+          // Tilted diagonal magic circle facing straight toward the bobber
+          ctx.save();
+          ctx.translate(orig.ox, orig.oy);
+          ctx.rotate(aimAngle);
+          ctx.scale(0.42, 1.0);
+          ctx.rotate(orig.side * spin * 1.4);
+
+          ctx.strokeStyle = `rgba(192, 132, 252, ${(0.95 * fade).toFixed(2)})`;
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, circleR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(0.92 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, circleR * 0.72, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Inner cosmic diamond rune inside tilted portal
+          ctx.strokeStyle = `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2;
+            const px = Math.cos(a) * circleR * 0.72;
+            const py = Math.sin(a) * circleR * 0.72;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+
+          // Glowing core of each tilted circle
+          drawRadialGlow(orig.ox, orig.oy, 28 * grow, `rgba(255, 255, 255, ${(0.72 * fade).toFixed(2)})`, `rgba(168, 85, 247, ${(0.32 * fade).toFixed(2)})`);
+
+          // Diagonal Energy Beam firing straight from tilted circle center -> bobber!
+          if (beamAlpha > 0.02) {
+            const reach = clamp(p * 8.5, 0, 1);
+            const bx2 = lerp(orig.ox, sx, reach);
+            const by2 = lerp(orig.oy, fx.waterY, reach);
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = `rgba(168, 85, 247, ${(0.55 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = 18 * beamAlpha + 4;
+            ctx.beginPath();
+            ctx.moveTo(orig.ox, orig.oy);
+            ctx.lineTo(bx2, by2);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(56, 189, 248, ${(0.88 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = 9 * beamAlpha + 2;
+            ctx.beginPath();
+            ctx.moveTo(orig.ox, orig.oy);
+            ctx.lineTo(bx2, by2);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.96 * beamAlpha).toFixed(2)})`;
+            ctx.lineWidth = 3.6 * beamAlpha + 1;
+            ctx.beginPath();
+            ctx.moveTo(orig.ox, orig.oy);
+            ctx.lineTo(bx2, by2);
+            ctx.stroke();
+          }
+        }
+
+        // 4. SPHERICAL COSMIC ENERGY EXPLOSION (Ledakan Membulat di Pelampung — BUKAN Pillar!)
+        if (sphereT > 0) {
+          const blastR = 18 + sphereEase * 88;
+          const domeGrad = ctx.createRadialGradient(sx, fx.waterY - 4, 2, sx, fx.waterY - 4, blastR);
+          domeGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.92 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.28, `rgba(56, 189, 248, ${(0.72 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.62, `rgba(168, 85, 247, ${(0.44 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(0.86, `rgba(232, 121, 249, ${(0.22 * sphereFade).toFixed(2)})`);
+          domeGrad.addColorStop(1, 'rgba(124, 58, 237, 0)');
+          ctx.fillStyle = domeGrad;
+          ctx.beginPath();
+          ctx.arc(sx, fx.waterY - 4, blastR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Crisp expanding spherical shockwave shell rings
+          ctx.strokeStyle = `rgba(125, 211, 252, ${(0.92 * sphereFade).toFixed(2)})`;
+          ctx.lineWidth = 3.4;
+          ctx.beginPath();
+          ctx.arc(sx, fx.waterY - 4, blastR * 0.94, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(232, 121, 249, ${(0.82 * sphereFade).toFixed(2)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(sx, fx.waterY - 4, blastR * 0.68, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Orbiting tilted energy equator ring around the sphere
+          ctx.save();
+          ctx.translate(sx, fx.waterY - 4);
+          ctx.rotate(-0.28 + p * 0.5);
+          ctx.strokeStyle = `rgba(254, 240, 138, ${(0.85 * sphereFade).toFixed(2)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, blastR * 1.05, blastR * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
       } else if (fx.type === 'boss_mythic' || fx.type === 'boss_secret') {
         // EPIC MYTHIC / SECRET BOSS EXPLOSION (Sky Beam + Magic Circle + Secret Anomaly Lightning!)
         const isSecret = fx.type === 'boss_secret';
@@ -3146,7 +3524,9 @@ export function createGameEngine(platform) {
       ctx.fillStyle = rar.color;
       ctx.fillText(displayTitle, curX, nameY);
 
-      const weightTxt = `${cs.kg} kg`;
+      const weightTxt = cs.isMaterial
+        ? `BAHAN CRAFT (${cs.materialTotal}/${cs.materialKey === 'blueRunes' ? COSMIC_CRAFT_RECIPE.blueRunes : COSMIC_CRAFT_RECIPE.goldCrystals})`
+        : `${cs.kg} kg`;
       const weightY = nameY + 18;
       ctx.font = `bold 13px ${FONT_FAMILY}`;
       ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
@@ -3155,7 +3535,7 @@ export function createGameEngine(platform) {
       ctx.fillText(weightTxt, curX, weightY - 1.5);
       ctx.fillText(weightTxt, curX, weightY + 1.5);
       ctx.fillText(weightTxt, curX + 2, weightY + 2);
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = cs.isMaterial ? '#fde047' : '#ffffff';
       ctx.fillText(weightTxt, curX, weightY);
     }
 
@@ -3189,11 +3569,13 @@ export function createGameEngine(platform) {
     ctx.fillRect(rightX + 10, topY + 10, 7, 7);
     ctx.fillStyle = '#e2e8f0';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
-    const zoneLabel = isAtRodShop()
-      ? 'Toko Joran'
-      : isAtFishShop()
-        ? 'Pasar Ikan'
-        : `${curIsland.shortName} (${netStatus.onlineCount})`;
+    const zoneLabel = isAtAltar()
+      ? 'Altar Rune'
+      : isAtRodShop()
+        ? 'Toko Joran'
+        : isAtFishShop()
+          ? 'Pasar Ikan'
+          : `${curIsland.shortName} (${netStatus.onlineCount})`;
     ctx.fillText(zoneLabel, rightX + 22, topY + 14);
 
     ctx.fillStyle = rod.tipColor;
@@ -3410,13 +3792,14 @@ export function createGameEngine(platform) {
       const barY = bottomSafe - 134;
       const shakeX = rarity.order >= 4 ? Math.round(Math.sin(time * 32) * (rarity.order - 3)) : 0;
 
-      drawPixelBox(barX - 10 + shakeX, barY - 38, barW + 20, 140, 'rgba(15, 23, 42, 0.94)', rarity.border);
+      const snapFlash = fishing.lineSnapWarning && Math.sin(time * 24) > 0;
+      drawPixelBox(barX - 10 + shakeX, barY - 38, barW + 20, 140, 'rgba(15, 23, 42, 0.94)', snapFlash ? '#ef4444' : rarity.border);
 
-      ctx.fillStyle = rarity.color;
+      ctx.fillStyle = snapFlash ? '#f87171' : rarity.color;
       ctx.font = `bold 12px ${FONT_FAMILY}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(rarity.tensionText, barX + shakeX, barY - 22);
+      ctx.fillText(fishing.lineSnapWarning ? '⚠ RISIKO TALI PUTUS (<TIER 6)!' : rarity.tensionText, barX + shakeX, barY - 22);
 
       const pct = Math.round(clamp(fishing.progress, 0, 1) * 100);
       ctx.textAlign = 'right';
@@ -3548,7 +3931,21 @@ export function createGameEngine(platform) {
     }
 
     if (fishing.phase === 'idle') {
-      if (isAtFishShop()) {
+      const inGoa = store.getCurrentIsland().id === 'goa';
+      if (isAtAltar()) {
+        const ownsCosmic = store.state.ownedRodIds.includes(COSMIC_CRAFT_RECIPE.rodId);
+        drawPixelButton('open_altar_btn', centerX, btnY, mainW, btnH, '✦ ALTAR RUNE', {
+          fill: '#7c3aed',
+          highlight: '#c084fc',
+          fontSize: 15,
+          subLabel: ownsCosmic ? 'Joran Tier 6 Terbuka!' : 'Craft Joran Kristal Kosmik',
+          onClick: () => {
+            platform.sfx.playClick();
+            activeModal = 'altar';
+            modalScroll = 0;
+          },
+        });
+      } else if (isAtFishShop()) {
         const val = store.getBucketValue();
         drawPixelButton('open_fish_shop', centerX, btnY, mainW, btnH, 'PASAR IKAN', {
           fill: '#d97706',
@@ -3579,7 +3976,7 @@ export function createGameEngine(platform) {
             fill: '#b45309',
             highlight: '#f59e0b',
             fontSize: 13,
-            subLabel: 'Otomatis tersimpan ke Tas Ikan',
+            subLabel: 'Otomatis tersimpan ke Tas/Inventory',
             onClick: () => {},
           });
         } else {
@@ -3587,12 +3984,12 @@ export function createGameEngine(platform) {
             fill: '#16a34a',
             highlight: '#4ade80',
             fontSize: 16,
-            subLabel: 'Tahan ◀ untuk ke pulau',
+            subLabel: inGoa ? 'Tahan ◀ ke Altar Rune' : 'Tahan ◀ untuk ke pulau',
             onClick: startCast,
           });
         }
       } else {
-        drawPixelButton('go_pier_btn', centerX, btnY, mainW, btnH, 'KE DERMAGA ▶', {
+        drawPixelButton('go_pier_btn', centerX, btnY, mainW, btnH, inGoa ? 'KE JEMBATAN ▶' : 'KE DERMAGA ▶', {
           fill: '#0284c7',
           highlight: '#38bdf8',
           fontSize: 14,
@@ -3904,6 +4301,18 @@ export function createGameEngine(platform) {
           addFloatText(width / 2, height * 0.35, `TERJUAL ${res.count} (+${formatNum(res.totalCoins)} K)${keptNote}`, '#fde047');
         },
       });
+    } else if (curIslId === 'goa') {
+      drawPixelButton('goa_portal_sell', mx + mw - 150, contentY + 10, 130, 34, '🌀 PORTAL PULAU', {
+        fill: '#7c3aed',
+        highlight: '#c084fc',
+        fontSize: 10,
+        onClick: () => {
+          platform.sfx.playClick();
+          activeModal = 'shop';
+          shopTab = 'event';
+          modalScroll = 0;
+        },
+      });
     } else {
       drawPixelButton('walk_to_market', mx + mw - 150, contentY + 10, 130, 34, 'KE PASAR IKAN ◀', {
         fill: '#d97706',
@@ -3917,17 +4326,34 @@ export function createGameEngine(platform) {
       });
     }
 
+    // Craft Material Inventory Strip (Kristal Emas & Rune Biru — cannot be sold!)
+    const matY = contentY + 60;
+    drawPixelBox(mx + 12, matY, mw - 24, 30, '#0f172a', '#6366f1');
+    const goldSp = store.getSpeciesById('kristal_emas');
+    const runeSp = store.getSpeciesById('rune_biru');
+    sprites.drawFish(ctx, goldSp, mx + 28, matY + 15, 24, 20);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0}/${COSMIC_CRAFT_RECIPE.goldCrystals}`, mx + 42, matY + 15);
+
+    const midX = mx + Math.round(mw * 0.56);
+    sprites.drawFish(ctx, runeSp, midX + 8, matY + 15, 22, 20);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText(`Rune Biru: ${store.state.blueRunes || 0}/${COSMIC_CRAFT_RECIPE.blueRunes}`, midX + 22, matY + 15);
+
     ctx.fillStyle = '#94a3b8';
-    ctx.font = `10px ${FONT_FAMILY}`;
+    ctx.font = `9px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillText(
-      '★ Favorit = tidak ikut terjual  |  PEGANG = pamerkan ke player lain!',
+      '★ Favorit = aman | Bahan Craft tidak bisa dijual (pakai di Altar Goa)',
       mx + mw / 2,
-      contentY + 66
+      matY + 41
     );
 
-    const listY = contentY + 78;
-    const listH = contentH - 82;
+    const listY = matY + 51;
+    const listH = contentH - 115;
     const rowH = 74;
     // Favorited fish are ALWAYS pinned at the VERY TOP so players can grab & show them off without scrolling!
     const items = store.getSortedBucket();
@@ -4095,21 +4521,27 @@ export function createGameEngine(platform) {
     // --- TAB 1: RODS ---
     if (shopTab === 'rods') {
       if (!atShop) {
-        drawPixelBox(mx + 12, listTop, mw - 24, 38, '#1e293b', '#fb923c');
+        const inGoaShop = curIslId === 'goa';
+        drawPixelBox(mx + 12, listTop, mw - 24, 38, '#1e293b', inGoaShop ? '#a855f7' : '#fb923c');
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#fed7aa';
+        ctx.fillStyle = inGoaShop ? '#e9d5ff' : '#fed7aa';
         ctx.font = `bold 10px ${FONT_FAMILY}`;
-        ctx.fillText('Jalan ke Toko Joran untuk membeli!', mx + 20, listTop + 19);
+        ctx.fillText(
+          inGoaShop ? 'Di Goa tidak ada toko! Craft Tier 6 di Altar!' : 'Jalan ke Toko Joran untuk membeli!',
+          mx + 20,
+          listTop + 19
+        );
 
-        drawPixelButton('walk_to_rod_shop', mx + mw - 114, listTop + 5, 94, 28, 'KE TOKO ◀', {
-          fill: '#ea580c',
-          highlight: '#fb923c',
+        drawPixelButton('walk_to_rod_shop', mx + mw - 114, listTop + 5, 94, 28, inGoaShop ? 'KE ALTAR ◀' : 'KE TOKO ◀', {
+          fill: inGoaShop ? '#7c3aed' : '#ea580c',
+          highlight: inGoaShop ? '#c084fc' : '#fb923c',
           fontSize: 10,
           onClick: () => {
             platform.sfx.playClick();
             activeModal = null;
-            walkTo(WORLD.rodShopX, 'shop');
+            if (inGoaShop) walkTo(WORLD.altarX, 'altar');
+            else walkTo(WORLD.rodShopX, 'shop');
           },
         });
         listTop += 46;
@@ -4162,16 +4594,28 @@ export function createGameEngine(platform) {
 
         const btnY = ry + 22;
         if (btnY >= listTop - 6 && btnY + 36 <= listTop + listH + 6) {
-          let label = `${formatNum(rod.price)} K`;
-          let fill = canAfford && atShop ? '#16a34a' : '#475569';
-          let highlight = canAfford && atShop ? '#4ade80' : '#64748b';
+          let label = rod.craftOnly ? 'ALTAR GOA' : `${formatNum(rod.price)} K`;
+          let fill = rod.craftOnly ? '#7c3aed' : (canAfford && atShop ? '#16a34a' : '#475569');
+          let highlight = rod.craftOnly ? '#c084fc' : (canAfford && atShop ? '#4ade80' : '#64748b');
           if (equipped) { label = 'DIPAKAI'; fill = '#0284c7'; highlight = '#38bdf8'; }
           else if (owned) { label = 'PAKAI'; fill = '#2563eb'; highlight = '#60a5fa'; }
-          else if (!atShop) { fill = '#9a3412'; highlight = '#ea580c'; }
+          else if (!rod.craftOnly && !atShop) { fill = '#9a3412'; highlight = '#ea580c'; }
 
           drawPixelButton(`rod_${rod.id}`, mx + mw - 98, ry + 22, 78, 36, label, {
-            fill, highlight, fontSize: 11,
+            fill, highlight, fontSize: rod.craftOnly && !owned ? 9 : 11,
             onClick: () => {
+              if (!owned && rod.craftOnly) {
+                platform.sfx.playClick();
+                if (curIslId === 'goa') {
+                  activeModal = 'altar';
+                  modalScroll = 0;
+                } else {
+                  shopTab = 'event';
+                  modalScroll = 0;
+                  addFloatText(width / 2, height * 0.25, 'Hanya bisa di-Craft di Altar Goa Kristal!', '#c084fc');
+                }
+                return;
+              }
               if (!owned && !atShop) {
                 platform.sfx.playClick();
                 activeModal = null;
@@ -4578,7 +5022,13 @@ export function createGameEngine(platform) {
 
   function drawCollectionModal(width, height) {
     const prog = store.getCollectionProgress();
-    const tabAccentCol = collectionTab === 'sakura' ? '#f472b6' : collectionTab === 'rawa' ? '#2dd4bf' : '#c084fc';
+    const tabAccentCol = collectionTab === 'goa'
+      ? '#a855f7'
+      : collectionTab === 'sakura'
+        ? '#f472b6'
+        : collectionTab === 'rawa'
+          ? '#2dd4bf'
+          : '#38bdf8';
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(
       width,
       height,
@@ -4586,64 +5036,75 @@ export function createGameEngine(platform) {
       tabAccentCol
     );
 
-    // Separate Fish Index per Island (Pulau Chibi | Rawa Kristal | Kuil Sakura never mix!)
-    const chibiSpecies = FISH_SPECIES.filter((sp) => !sp.island || sp.island === 'all' || sp.island === 'chibi');
+    // 4 Separate Fish Indexes per Area (Goa includes Kristal Emas & Rune Biru crafting materials!)
+    const chibiSpecies = FISH_SPECIES.filter((sp) => !sp.isMaterial && (!sp.island || sp.island === 'all' || sp.island === 'chibi'));
     const rawaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'rawa');
     const sakuraSpecies = FISH_SPECIES.filter((sp) => sp.island === 'sakura');
+    const goaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'goa' || sp.isMaterial);
     const chibiDisc = chibiSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
     const rawaDisc = rawaSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
     const sakuraDisc = sakuraSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
+    const goaDisc = goaSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
 
-    const tabGap = 6;
-    const tabW = Math.floor((mw - 24 - tabGap * 2) / 3);
-    drawPixelButton('col_tab_chibi', mx + 12, contentY, tabW, 30, `CHIBI (${chibiDisc}/${chibiSpecies.length})`, {
-      fill: collectionTab === 'chibi' ? '#2563eb' : '#1e293b',
-      highlight: collectionTab === 'chibi' ? '#60a5fa' : '#334155',
-      fontSize: 9,
-      onClick: () => {
-        platform.sfx.playClick();
-        collectionTab = 'chibi';
-        modalScroll = 0;
-      },
-    });
-    drawPixelButton('col_tab_rawa', mx + 12 + tabW + tabGap, contentY, tabW, 30, `RAWA (${rawaDisc}/${rawaSpecies.length})`, {
-      fill: collectionTab === 'rawa' ? '#0d9488' : '#1e293b',
-      highlight: collectionTab === 'rawa' ? '#2dd4bf' : '#334155',
-      fontSize: 9,
-      onClick: () => {
-        platform.sfx.playClick();
-        collectionTab = 'rawa';
-        modalScroll = 0;
-      },
-    });
-    drawPixelButton('col_tab_sakura', mx + 12 + (tabW + tabGap) * 2, contentY, tabW, 30, `SAKURA (${sakuraDisc}/${sakuraSpecies.length})`, {
-      fill: collectionTab === 'sakura' ? '#db2777' : '#1e293b',
-      highlight: collectionTab === 'sakura' ? '#f472b6' : '#334155',
-      fontSize: 9,
-      onClick: () => {
-        platform.sfx.playClick();
-        collectionTab = 'sakura';
-        modalScroll = 0;
-      },
+    const colTabs = [
+      { id: 'chibi',  lbl: `CHIBI`,  cnt: `${chibiDisc}/${chibiSpecies.length}`,  col: '#2563eb', hi: '#60a5fa' },
+      { id: 'rawa',   lbl: `RAWA`,   cnt: `${rawaDisc}/${rawaSpecies.length}`,    col: '#0d9488', hi: '#2dd4bf' },
+      { id: 'sakura', lbl: `SAKURA`, cnt: `${sakuraDisc}/${sakuraSpecies.length}`, col: '#db2777', hi: '#f472b6' },
+      { id: 'goa',    lbl: `GOA`,    cnt: `${goaDisc}/${goaSpecies.length}`,       col: '#7c3aed', hi: '#c084fc' },
+    ];
+    const tabGap = 5;
+    const tabW = Math.floor((mw - 24 - tabGap * (colTabs.length - 1)) / colTabs.length);
+    colTabs.forEach((t, i) => {
+      const tx = mx + 12 + i * (tabW + tabGap);
+      drawPixelButton(`col_tab_${t.id}`, tx, contentY, tabW, 30, `${t.lbl} ${t.cnt}`, {
+        fill: collectionTab === t.id ? t.col : '#1e293b',
+        highlight: collectionTab === t.id ? t.hi : '#334155',
+        fontSize: 8,
+        onClick: () => {
+          platform.sfx.playClick();
+          collectionTab = t.id;
+          modalScroll = 0;
+        },
+      });
     });
 
-    const activeList = collectionTab === 'sakura' ? sakuraSpecies : collectionTab === 'rawa' ? rawaSpecies : chibiSpecies;
-    const activeDisc = collectionTab === 'sakura' ? sakuraDisc : collectionTab === 'rawa' ? rawaDisc : chibiDisc;
+    const activeList = collectionTab === 'goa'
+      ? goaSpecies
+      : collectionTab === 'sakura'
+        ? sakuraSpecies
+        : collectionTab === 'rawa'
+          ? rawaSpecies
+          : chibiSpecies;
+    const activeDisc = collectionTab === 'goa'
+      ? goaDisc
+      : collectionTab === 'sakura'
+        ? sakuraDisc
+        : collectionTab === 'rawa'
+          ? rawaDisc
+          : chibiDisc;
     const pbY = contentY + 38;
     const pbW = mw - 24;
     drawPixelBox(mx + 12, pbY, pbW, 18, '#1e293b', '#334155');
-    ctx.fillStyle = collectionTab === 'sakura' ? '#ec4899' : collectionTab === 'rawa' ? '#14b8a6' : '#a855f7';
+    ctx.fillStyle = collectionTab === 'goa'
+      ? '#9333ea'
+      : collectionTab === 'sakura'
+        ? '#ec4899'
+        : collectionTab === 'rawa'
+          ? '#14b8a6'
+          : '#2563eb';
     ctx.fillRect(mx + 12, pbY, Math.round(pbW * (activeDisc / Math.max(1, activeList.length))), 18);
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      collectionTab === 'sakura'
-        ? `Eksklusif Kuil Sakura: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
-        : collectionTab === 'rawa'
-          ? `Eksklusif Pulau Rawa: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
-          : `Pulau Chibi: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`,
+      collectionTab === 'goa'
+        ? `Goa Kristal & Bahan Craft: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught}`
+        : collectionTab === 'sakura'
+          ? `Eksklusif Kuil Sakura: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
+          : collectionTab === 'rawa'
+            ? `Eksklusif Pulau Rawa: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
+            : `Pulau Chibi: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`,
       mx + mw / 2,
       pbY + 9
     );
@@ -4697,15 +5158,19 @@ export function createGameEngine(platform) {
           : `??? (Tier ${sp.minTier})`;
       ctx.fillText(shortName, cx + cardW / 2, cy + 79);
 
-      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.island === 'sakura' ? '#f472b6' : sp.island === 'rawa' ? '#2dd4bf' : '#334155');
+      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.isMaterial ? '#fde047' : sp.island === 'goa' ? '#c084fc' : sp.island === 'sakura' ? '#f472b6' : sp.island === 'rawa' ? '#2dd4bf' : '#334155');
       ctx.font = `9px ${FONT_FAMILY}`;
       const subTxt = unlocked
-        ? `${record.count}x • ${record.maxKg}kg`
-        : sp.island === 'sakura'
-          ? 'Eksklusif Sakura'
-          : sp.island === 'rawa'
-            ? 'Eksklusif Rawa'
-            : 'Belum dapat';
+        ? (sp.isMaterial ? `${record.count}x • Bahan Craft` : `${record.count}x • ${record.maxKg}kg`)
+        : sp.isMaterial
+          ? (sp.island === 'all' ? 'Semua Pulau' : 'Khusus Goa')
+          : sp.island === 'goa'
+            ? 'Eksklusif Goa'
+            : sp.island === 'sakura'
+              ? 'Eksklusif Sakura'
+              : sp.island === 'rawa'
+                ? 'Eksklusif Rawa'
+                : 'Belum dapat';
       ctx.fillText(subTxt, cx + cardW / 2, cy + 95);
     });
 
@@ -4792,6 +5257,13 @@ export function createGameEngine(platform) {
     ctx.fillStyle = '#fde047';
     ctx.font = `bold 12px ${FONT_FAMILY}`;
     ctx.fillText(`★ ${formatNum(p.points)} Poin`, mx + 122, contentY + 94);
+
+    if (p.rodId === 'crystal_cosmic' || p.rod === 'Joran Kristal Kosmik') {
+      drawPixelBox(mx + 122, contentY + 106, mw - 146, 16, '#3b0764', '#c084fc');
+      ctx.fillStyle = '#e9d5ff';
+      ctx.font = `bold 8px ${FONT_FAMILY}`;
+      ctx.fillText('✦ PEMILIK KRISTAL KOSMIK (T6)', mx + 128, contentY + 114);
+    }
 
     if (isFriended) {
       drawPixelBox(mx + 122, contentY + 105, 86, 16, '#14532d', '#4ade80');
@@ -5622,10 +6094,144 @@ export function createGameEngine(platform) {
     ctx.fillText('Install App untuk main layar penuh tanpa bar browser!', mx + mw / 2, my + mh - 12);
   }
 
+  function drawAltarModal(width, height) {
+    const { mx, my, mw, mh, contentY } = drawModalShell(width, height, '✦ ALTAR RUNE KUNO', '#a855f7');
+    const cosmicRod = RODS.find((r) => r.id === COSMIC_CRAFT_RECIPE.rodId);
+    const owned = store.state.ownedRodIds.includes(COSMIC_CRAFT_RECIPE.rodId);
+    const equipped = store.state.equippedRodId === COSMIC_CRAFT_RECIPE.rodId;
+
+    // Cosmic Showcase Banner with levitating Tier-6 Joran Kristal Kosmik
+    const heroH = 136;
+    drawPixelBox(mx + 14, contentY, mw - 28, heroH, '#170f2e', '#c084fc');
+    const cx = mx + mw / 2;
+    const cy = contentY + 52;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawRadialGlow(cx, cy, 56, 'rgba(56, 189, 248, 0.42)', 'rgba(168, 85, 247, 0.14)');
+    ctx.restore();
+    sprites.drawRodIcon(ctx, 'crystal_cosmic', cx, cy + Math.sin(time * 3.4) * 4, 82);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f5d0fe';
+    ctx.font = `bold 14px ${FONT_FAMILY}`;
+    ctx.fillText(`Tier 6 • ${cosmicRod ? cosmicRod.name : 'Joran Kristal Kosmik'}`, cx, contentY + 102);
+
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = `bold 10px ${FONT_FAMILY}`;
+    ctx.fillText('Luck 2x (x4.8) • Speed x2.18 • Anti Putus Secret!', cx, contentY + 121);
+
+    // 3-Slot Craft Recipe Requirements
+    const reqY = contentY + heroH + 12;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 11px ${FONT_FAMILY}`;
+    ctx.fillText('SYARAT CRAFT ALTAR RUNE:', mx + 16, reqY + 8);
+
+    const hasCoins = store.state.coins >= COSMIC_CRAFT_RECIPE.coins;
+    const hasGold = (store.state.goldCrystals || 0) >= COSMIC_CRAFT_RECIPE.goldCrystals;
+    const hasRune = (store.state.blueRunes || 0) >= COSMIC_CRAFT_RECIPE.blueRunes;
+    const canCraft = !owned && hasCoins && hasGold && hasRune;
+
+    const rows = [
+      {
+        title: 'Koin',
+        sub: 'Hasil jual ikan di pasar pulau',
+        cur: formatNum(store.state.coins),
+        need: formatNum(COSMIC_CRAFT_RECIPE.coins),
+        ok: hasCoins,
+        iconType: 'coin',
+      },
+      {
+        title: 'Kristal Emas (Legenda)',
+        sub: 'Dipancing di lokasi mana saja',
+        cur: String(store.state.goldCrystals || 0),
+        need: String(COSMIC_CRAFT_RECIPE.goldCrystals),
+        ok: hasGold,
+        speciesId: 'kristal_emas',
+      },
+      {
+        title: 'Rune Biru (Mitos)',
+        sub: 'Eksklusif hanya di Goa Kristal',
+        cur: String(store.state.blueRunes || 0),
+        need: String(COSMIC_CRAFT_RECIPE.blueRunes),
+        ok: hasRune,
+        speciesId: 'rune_biru',
+      },
+    ];
+
+    rows.forEach((r, idx) => {
+      const ry = reqY + 22 + idx * 54;
+      drawPixelBox(mx + 14, ry, mw - 28, 46, '#1e293b', r.ok || owned ? '#4ade80' : '#475569');
+      if (r.iconType === 'coin') {
+        sprites.drawPixelSprite(ctx, sprites.getIconSprite('coin', '#f59e0b'), mx + 26, ry + 11, 3.0);
+      } else {
+        const sp = store.getSpeciesById(r.speciesId);
+        sprites.drawFish(ctx, sp, mx + 38, ry + 23, 36, 30);
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(r.title, mx + 64, ry + 15);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `9px ${FONT_FAMILY}`;
+      ctx.fillText(r.sub, mx + 64, ry + 32);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = owned || r.ok ? '#4ade80' : '#fb7185';
+      ctx.font = `bold 12px ${FONT_FAMILY}`;
+      ctx.fillText(owned ? '✓ SELESAI' : `${r.cur} / ${r.need}`, mx + mw - 24, ry + 23);
+    });
+
+    const btnY = reqY + 22 + rows.length * 54 + 12;
+    const btnLbl = equipped
+      ? '✓ SEDANG DIPAKAI (TIER 6)'
+      : owned
+        ? '✦ PAKAI JORAN KRISTAL KOSMIK'
+        : canCraft
+          ? '✦ CRAFT JORAN KRISTAL KOSMIK ✦'
+          : 'BAHAN CRAFT BELUM LENGKAP';
+    drawPixelButton('altar_craft_btn', mx + 18, btnY, mw - 36, 46, btnLbl, {
+      fill: equipped ? '#0284c7' : owned ? '#2563eb' : canCraft ? '#16a34a' : '#334155',
+      highlight: equipped ? '#38bdf8' : owned ? '#60a5fa' : canCraft ? '#4ade80' : '#475569',
+      fontSize: 12,
+      onClick: () => {
+        if (owned) {
+          store.buyOrEquipRod(COSMIC_CRAFT_RECIPE.rodId);
+          net.notifyCosmeticsChanged();
+          platform.sfx.playCoin();
+          activeModal = null;
+          addFloatText(width / 2, height * 0.3, '✦ MEMAKAI JORAN KRISTAL KOSMIK!', '#c084fc');
+          return;
+        }
+        const res = store.craftCosmicCrystalRod();
+        if (res.ok) {
+          net.notifyCosmeticsChanged();
+          activeModal = null;
+          player.happyTimer = 2.6;
+          spawnCelebration(player.x, height * 0.38, '#c084fc');
+          spawnRodSplashVFX(WORLD.altarX, height * 0.54, 'none', 'crystal_cosmic');
+          platform.sfx.playAltarCraft?.();
+          platform.vibrate('heavy');
+          addFloatText(width / 2, height * 0.28, '★ JORAN KRISTAL KOSMIK TERBENTUK!! ★', '#fde047');
+        } else {
+          platform.sfx.playFail();
+          const msg = res.reason === 'coins'
+            ? 'Butuh 50.000 Koin!'
+            : res.reason === 'goldCrystals'
+              ? 'Butuh 20 Kristal Emas!'
+              : 'Butuh 2 Rune Biru dari Goa Kristal!';
+          addFloatText(width / 2, height * 0.26, msg, '#fb7185');
+        }
+      },
+    });
+  }
+
   function render() {
     const { width, height, pixelRatio } = platform.getSize();
     buttons = [];
-    worldHotspots = { rodShop: null, fishShop: null, boat: null };
+    worldHotspots = { rodShop: null, fishShop: null, boat: null, altar: null };
     remotePlayerHotspots = [];
 
     ctx.save();
@@ -5643,6 +6249,8 @@ export function createGameEngine(platform) {
       drawCharSelectModal(width, height);
     } else if (activeModal === 'installPrompt') {
       drawInstallPromptModal(width, height);
+    } else if (activeModal === 'altar') {
+      drawAltarModal(width, height);
     } else if (activeModal === 'profile') {
       drawProfileModal(width, height);
     } else if (activeModal === 'playerInfo') {
@@ -5757,6 +6365,17 @@ export function createGameEngine(platform) {
           });
           return;
         }
+      }
+
+      if (hitRect(x, y, worldHotspots.altar)) {
+        platform.sfx.playClick();
+        if (isAtAltar()) {
+          activeModal = 'altar';
+          modalScroll = 0;
+        } else {
+          walkTo(WORLD.altarX, 'altar');
+        }
+        return;
       }
 
       if (hitRect(x, y, worldHotspots.rodShop)) {

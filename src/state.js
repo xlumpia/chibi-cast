@@ -7,6 +7,7 @@ import {
   RODS,
   ROD_SKINS,
   ROD_RARITY_RATES,
+  COSMIC_CRAFT_RECIPE,
   ISLANDS,
   CHARACTER_SKINS,
   PETS,
@@ -32,6 +33,8 @@ function createDefaultState() {
     unlockedIslands: ['chibi'],
     currentIslandId: 'chibi',
     coins: 0,
+    goldCrystals: 0,
+    blueRunes: 0,
     points: 0,
     totalCaught: 0,
     equippedRodId: 'bamboo',
@@ -73,6 +76,8 @@ export function createGameState(platform) {
 
   if (!Array.isArray(state.bucket)) state.bucket = [];
   if (!Array.isArray(state.friends)) state.friends = [];
+  state.goldCrystals = Math.max(0, Math.floor(Number(state.goldCrystals) || 0));
+  state.blueRunes = Math.max(0, Math.floor(Number(state.blueRunes) || 0));
   if (!state.collection || typeof state.collection !== 'object') state.collection = {};
   if (state.heldFishUid && !state.bucket.some((b) => b.uid === state.heldFishUid)) {
     state.heldFishUid = null;
@@ -113,9 +118,14 @@ export function createGameState(platform) {
     const baseRates = ROD_RARITY_RATES[rod.tier] || ROD_RARITY_RATES[1];
 
     // Apply 2x Luck Party boost to Epic, Legendary, Mythic & Secret if active in room!
+    // Goa Kristal also naturally has a richer Mythic & Secret concentration!
     const boosted = {};
     for (const [k, pct] of Object.entries(baseRates)) {
-      const mult = luckPartyActive && (k === 'epic' || k === 'legendary' || k === 'mythic' || k === 'secret') ? 2.0 : 1.0;
+      let mult = luckPartyActive && (k === 'epic' || k === 'legendary' || k === 'mythic' || k === 'secret') ? 2.0 : 1.0;
+      if (islandId === 'goa') {
+        if (k === 'mythic') mult *= 1.4;
+        if (k === 'secret') mult *= 1.65;
+      }
       boosted[k] = pct * mult;
     }
 
@@ -131,16 +141,18 @@ export function createGameState(platform) {
       }
     }
 
-    // Pick species matching island + rarity (Taman Kuil Sakura has its own full Common->Secret ecosystem!)
+    // Pick species matching island + rarity (Kuil Sakura & Goa Kristal have full Common->Secret ecosystems;
+    // global crafting materials like Kristal Emas can be fished in ALL locations!)
     const matchesIsland = (f) => {
-      if (islandId === 'sakura') {
-        return chosenRarity === 'trash' ? (!f.island || f.island === 'all') : f.island === 'sakura';
+      if (f.isMaterial && f.island === 'all') return true;
+      if (islandId === 'sakura' || islandId === 'goa') {
+        return chosenRarity === 'trash' ? (!f.island || f.island === 'all') : f.island === islandId;
       }
       return !f.island || f.island === 'all' || f.island === islandId;
     };
     const pool = FISH_SPECIES.filter((f) => f.rarity === chosenRarity && f.minTier <= rod.tier && matchesIsland(f));
-    const fallbackMatches = (f) => islandId === 'sakura'
-      ? (f.island === 'sakura' || f.rarity === 'trash')
+    const fallbackMatches = (f) => (islandId === 'sakura' || islandId === 'goa')
+      ? (f.island === islandId || f.rarity === 'trash' || (f.isMaterial && f.island === 'all'))
       : (!f.island || f.island === 'all' || f.island === islandId);
     const candidates = pool.length > 0 ? pool : FISH_SPECIES.filter((f) => f.minTier <= rod.tier && fallbackMatches(f));
     const totalWeight = candidates.reduce((sum, f) => sum + (f.weight || 10), 0);
@@ -159,7 +171,7 @@ export function createGameState(platform) {
     const sizeRoll = isJumbo ? (0.85 + Math.random() * 0.35) : Math.pow(Math.random(), 1.3);
     const kg = Number((picked.minKg + (picked.maxKg - picked.minKg) * sizeRoll).toFixed(2));
     const sizeMult = 0.88 + sizeRoll * 0.45;
-    const coins = Math.max(1, Math.round(picked.coins * sizeMult));
+    const coins = picked.isMaterial ? 0 : Math.max(1, Math.round(picked.coins * sizeMult));
     const points = Math.max(1, Math.round(picked.points * sizeMult));
 
     return {
@@ -172,17 +184,6 @@ export function createGameState(platform) {
 
   function recordCatch(caught) {
     const { species, kg, coins, points } = caught;
-    const entry = {
-      uid: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      speciesId: species.id,
-      kg,
-      coins,
-      points,
-      caughtAt: Date.now(),
-      favorite: false,
-    };
-
-    state.bucket.unshift(entry);
     state.points += points;
     state.totalCaught += 1;
 
@@ -195,8 +196,32 @@ export function createGameState(platform) {
       firstCaughtAt: prev ? prev.firstCaughtAt : Date.now(),
     };
 
+    if (species.isMaterial && species.materialKey) {
+      state[species.materialKey] = (state[species.materialKey] || 0) + 1;
+      save();
+      return {
+        entry: null,
+        isMaterial: true,
+        materialKey: species.materialKey,
+        materialTotal: state[species.materialKey],
+        isNew,
+        isRecordKg,
+      };
+    }
+
+    const entry = {
+      uid: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      speciesId: species.id,
+      kg,
+      coins,
+      points,
+      caughtAt: Date.now(),
+      favorite: false,
+    };
+
+    state.bucket.unshift(entry);
     save();
-    return { entry, isNew, isRecordKg };
+    return { entry, isMaterial: false, isNew, isRecordKg };
   }
 
   function toggleFavorite(uid) {
@@ -317,6 +342,9 @@ export function createGameState(platform) {
       save();
       return { ok: true, action: 'equipped', rod };
     }
+    if (rod.craftOnly) {
+      return { ok: false, reason: 'craftOnly', rod };
+    }
     if (state.coins < rod.price) {
       return { ok: false, reason: 'coins' };
     }
@@ -325,6 +353,27 @@ export function createGameState(platform) {
     state.equippedRodId = rodId;
     save();
     return { ok: true, action: 'bought', rod };
+  }
+
+  function craftCosmicCrystalRod() {
+    const rod = RODS.find((r) => r.id === COSMIC_CRAFT_RECIPE.rodId);
+    if (!rod) return { ok: false, reason: 'invalid' };
+    if (state.ownedRodIds.includes(rod.id)) {
+      state.equippedRodId = rod.id;
+      save();
+      return { ok: false, reason: 'owned', rod };
+    }
+    if (state.coins < COSMIC_CRAFT_RECIPE.coins) return { ok: false, reason: 'coins', rod };
+    if ((state.goldCrystals || 0) < COSMIC_CRAFT_RECIPE.goldCrystals) return { ok: false, reason: 'goldCrystals', rod };
+    if ((state.blueRunes || 0) < COSMIC_CRAFT_RECIPE.blueRunes) return { ok: false, reason: 'blueRunes', rod };
+
+    state.coins -= COSMIC_CRAFT_RECIPE.coins;
+    state.goldCrystals -= COSMIC_CRAFT_RECIPE.goldCrystals;
+    state.blueRunes -= COSMIC_CRAFT_RECIPE.blueRunes;
+    state.ownedRodIds.push(rod.id);
+    state.equippedRodId = rod.id;
+    save();
+    return { ok: true, action: 'crafted', rod };
   }
 
   function buyOrEquipSkin(skinId) {
@@ -517,6 +566,7 @@ export function createGameState(platform) {
     getBucketValue,
     getSellableSummary,
     buyOrEquipRod,
+    craftCosmicCrystalRod,
     buyOrEquipSkin,
     buyOrEquipPet,
     buyOrEquipBobber,

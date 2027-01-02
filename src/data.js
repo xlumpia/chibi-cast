@@ -22,6 +22,14 @@ export const ROD_RARITY_RATES = {
   3: { trash: 10.0, common: 28.0, uncommon: 29.0, rare: 22.0, epic: 11.0 },
   4: { trash: 8.0,  common: 25.0, uncommon: 27.0, rare: 23.0, epic: 12.5, legendary: 4.5 },
   5: { trash: 6.0,  common: 22.0, uncommon: 26.0, rare: 23.0, epic: 14.0, legendary: 6.0, mythic: 2.2, secret: 0.8 },
+  6: { trash: 2.0,  common: 14.0, uncommon: 18.0, rare: 20.0, epic: 24.0, legendary: 12.0, mythic: 5.5, secret: 4.5 },
+};
+
+export const COSMIC_CRAFT_RECIPE = {
+  rodId: 'crystal_cosmic',
+  coins: 50000,
+  goldCrystals: 20,
+  blueRunes: 2,
 };
 
 export const ISLANDS = [
@@ -57,6 +65,17 @@ export const ISLANDS = [
     waterBands: ['rgba(16, 185, 129, 0.74)', '#0d9488', '#0f766e', '#115e59', '#064e3b'],
     waveColor: 'rgba(251, 207, 232, 0.42)',
     desc: 'Danau Koi & Kuil Jepang! 12 ikan baru eksklusif dari Common hingga Secret!',
+  },
+  {
+    id: 'goa',
+    name: 'Goa Kristal Kosmik',
+    shortName: 'Goa Kristal',
+    room: 'dermaga-1',
+    ticketPrice: 15000,
+    accent: '#a855f7',
+    waterBands: ['rgba(30, 58, 138, 0.78)', '#1e1b4b', '#172554', '#0f172a', '#090d24'],
+    waveColor: 'rgba(167, 139, 250, 0.42)',
+    desc: 'Gua kristal mistis tanpa toko! Ada Altar Rune Craft Tier 6, Rune Biru, 3 Mitos & 4 Secret raksasa!',
   },
 ];
 
@@ -121,6 +140,7 @@ export const WORLD = {
   pierEndX: 1210,
   rodShopX: 252,
   fishShopX: 492,
+  altarX: 356,
   boatX: 802,
   defaultPlayerX: 895,
   interactRadius: 96,
@@ -191,6 +211,21 @@ export const RODS = [
     color: '#581c87',
     tipColor: '#f472b6',
     desc: 'Membuka ikan MITOS & SECRET langka!',
+  },
+  {
+    id: 'crystal_cosmic',
+    name: 'Joran Kristal Kosmik',
+    tier: 6,
+    price: 0,
+    craftOnly: true,
+    luck: 4.8,
+    biteSpeed: 2.18,
+    zoneSize: 0.50,
+    catchPower: 0.72,
+    color: '#7c3aed',
+    tipColor: '#38bdf8',
+    fxType: 'cosmic_crystal',
+    desc: 'Craft eksklusif Altar Rune! Tarikan super cepat, Luck 2x & anti putus Secret Goa!',
   },
 ];
 
@@ -476,6 +511,133 @@ export const FISH_SPECIES = [
     coins: 6200, points: 8500, minKg: 30.0, maxKg: 145.0, difficulty: 0.98, sheet: 'fishSakura', sheetIndex: 11,
     palette: { body: '#ffffff', belly: '#fff1f2', fin: '#ef4444', stripe: '#fde047', eye: '#ef4444' },
     flavor: '[Kuil Sakura] Roh koi berekor sembilan penjaga abadi Danau Sakura!',
+  },
+
+  // --- CRAFTING MATERIALS (Cannot be sold; stored directly in material inventory & logged in Index!) ---
+  {
+    id: 'kristal_emas', name: 'Kristal Emas', rarity: 'legendary', island: 'all', minTier: 4, weight: 42,
+    coins: 0, points: 950, minKg: 1.5, maxKg: 5.5, difficulty: 0.84, sheet: 'fishGoaEndgame', sheetIndex: 5,
+    isMaterial: true, materialKey: 'goldCrystals',
+    palette: { body: '#fbbf24', belly: '#fef08a', fin: '#d97706', stripe: '#ffffff', eye: '#f59e0b' },
+    flavor: '[Bahan Craft — Semua Pulau] Kristal emas murni untuk craft Joran Kristal Kosmik di Altar Rune!',
+  },
+  {
+    id: 'rune_biru', name: 'Rune Biru', rarity: 'mythic', island: 'goa', minTier: 5, weight: 38,
+    coins: 0, points: 2800, minKg: 2.5, maxKg: 8.5, difficulty: 0.93, sheet: 'fishGoaEndgame', sheetIndex: 6,
+    isMaterial: true, materialKey: 'blueRunes',
+    palette: { body: '#38bdf8', belly: '#bae6fd', fin: '#1d4ed8', stripe: '#22d3ee', eye: '#ffffff' },
+    flavor: '[Bahan Craft — Khusus Goa Kristal] Batu rune biru kuno untuk membangkitkan Joran Tier 6!',
+  },
+
+  // --- GOA KRISTAL KOSMIK EXCLUSIVE ECOSYSTEM (17 Species: Common -> 3 Mythic -> 4 Secret!) ---
+  {
+    id: 'gua_tetra', name: 'Tetra Gua Bercahaya', rarity: 'common', island: 'goa', minTier: 1, weight: 52,
+    coins: 36, points: 32, minKg: 0.12, maxKg: 0.45, difficulty: 0.34, sheet: 'fishGoa', sheetIndex: 0,
+    palette: { body: '#94a3b8', belly: '#e0f2fe', fin: '#38bdf8', stripe: '#bae6fd', eye: '#0f172a' },
+    flavor: '[Goa Kristal] Ikan kecil bening bercahaya lembut di tepi danau gua.',
+  },
+  {
+    id: 'udang_kristal', name: 'Udang Kristal', rarity: 'common', island: 'goa', minTier: 1, weight: 48,
+    coins: 48, points: 42, minKg: 0.18, maxKg: 0.68, difficulty: 0.38, sheet: 'fishGoa', sheetIndex: 1,
+    palette: { body: '#fbcfe8', belly: '#e0f2fe', fin: '#f472b6', stripe: '#38bdf8', eye: '#0f172a' },
+    flavor: '[Goa Kristal] Udang gua berkulit kaca merah muda yang suka bersembunyi di lumut.',
+  },
+  {
+    id: 'axolotl_neon', name: 'Axolotl Kristal Neon', rarity: 'uncommon', island: 'goa', minTier: 1, weight: 52,
+    coins: 84, points: 86, minKg: 0.7, maxKg: 2.4, difficulty: 0.50, sheet: 'fishGoa', sheetIndex: 2,
+    palette: { body: '#a5f3fc', belly: '#ecfeff', fin: '#f472b6', stripe: '#c084fc', eye: '#0f172a' },
+    flavor: '[Goa Kristal] Axolotl imut yang berpendar neon di kegelapan gua!',
+  },
+  {
+    id: 'lele_batu', name: 'Lele Batu Safir', rarity: 'uncommon', island: 'goa', minTier: 1, weight: 48,
+    coins: 112, points: 115, minKg: 1.8, maxKg: 6.2, difficulty: 0.56, sheet: 'fishGoa', sheetIndex: 3,
+    palette: { body: '#334155', belly: '#94a3b8', fin: '#1e3a8a', stripe: '#38bdf8', eye: '#38bdf8' },
+    flavor: '[Goa Kristal] Lele purba berlapis sisik batu dengan kumis bercahaya biru.',
+  },
+  {
+    id: 'ubur_galaksi', name: 'Ubur-Ubur Kristal', rarity: 'rare', island: 'goa', minTier: 2, weight: 52,
+    coins: 210, points: 225, minKg: 1.2, maxKg: 4.8, difficulty: 0.64, sheet: 'fishGoa', sheetIndex: 4,
+    palette: { body: '#c084fc', belly: '#f3e8ff', fin: '#38bdf8', stripe: '#e879f9', eye: '#ffffff' },
+    flavor: '[Goa Kristal] Melayang tenang seperti lentera kristal di bawah air!',
+  },
+  {
+    id: 'ikan_kaca', name: 'Ikan Kaca Prisma', rarity: 'rare', island: 'goa', minTier: 2, weight: 48,
+    coins: 260, points: 280, minKg: 2.0, maxKg: 7.5, difficulty: 0.68, sheet: 'fishGoa', sheetIndex: 5,
+    palette: { body: '#e0f2fe', belly: '#ffffff', fin: '#c084fc', stripe: '#38bdf8', eye: '#0f172a' },
+    flavor: '[Goa Kristal] Tubuhnya membiaskan cahaya gua menjadi pelangi prisma!',
+  },
+  {
+    id: 'belut_plasma', name: 'Belut Plasma Ungu', rarity: 'epic', island: 'goa', minTier: 3, weight: 52,
+    coins: 640, points: 710, minKg: 6.5, maxKg: 22.0, difficulty: 0.78, sheet: 'fishGoa', sheetIndex: 6,
+    palette: { body: '#7c3aed', belly: '#ddd6fe', fin: '#38bdf8', stripe: '#22d3ee', eye: '#38bdf8' },
+    flavor: '[Goa Kristal] Mengalirkan listrik plasma ungu yang lincah dan liar!',
+  },
+  {
+    id: 'kepiting_ametis', name: 'Kepiting Ametis', rarity: 'epic', island: 'goa', minTier: 3, weight: 48,
+    coins: 760, points: 840, minKg: 5.0, maxKg: 18.0, difficulty: 0.81, sheet: 'fishGoa', sheetIndex: 7,
+    palette: { body: '#9333ea', belly: '#e9d5ff', fin: '#6b21a8', stripe: '#c084fc', eye: '#0f172a' },
+    flavor: '[Goa Kristal] Tempurungnya penuh duri kristal ametis murni!',
+  },
+  {
+    id: 'pari_nebula', name: 'Pari Nebula', rarity: 'legendary', island: 'goa', minTier: 4, weight: 52,
+    coins: 1550, points: 1850, minKg: 22.0, maxKg: 74.0, difficulty: 0.88, sheet: 'fishGoa', sheetIndex: 8,
+    palette: { body: '#1e3a8a', belly: '#bfdbfe', fin: '#3b82f6', stripe: '#a855f7', eye: '#38bdf8' },
+    flavor: '[Goa Kristal] Sayapnya dipenuhi taburan bintang nebula biru tua!',
+  },
+  {
+    id: 'hiu_kristal', name: 'Hiu Kristal Berlian', rarity: 'legendary', island: 'goa', minTier: 4, weight: 48,
+    coins: 1850, points: 2200, minKg: 35.0, maxKg: 115.0, difficulty: 0.90, sheet: 'fishGoa', sheetIndex: 9,
+    palette: { body: '#38bdf8', belly: '#e0f2fe', fin: '#0284c7', stripe: '#bae6fd', eye: '#0f172a' },
+    flavor: '[Goa Kristal] Hiu berlapis kristal es tajam pemburu gua terdalam!',
+  },
+  {
+    id: 'naga_gua', name: 'Naga Kristal Ametis', rarity: 'mythic', island: 'goa', minTier: 5, weight: 36,
+    coins: 3600, points: 4600, minKg: 72.0, maxKg: 220.0, difficulty: 0.94, sheet: 'fishGoa', sheetIndex: 10,
+    caveGiant: true,
+    palette: { body: '#a855f7', belly: '#f3e8ff', fin: '#7e22ce', stripe: '#38bdf8', eye: '#e0f2fe' },
+    flavor: '[Goa Kristal] Naga kristal ungu raksasa penjaga lorong bawah tanah!',
+  },
+  {
+    id: 'phoenix_es', name: 'Ikan Phoenix Kristal', rarity: 'mythic', island: 'goa', minTier: 5, weight: 34,
+    coins: 4200, points: 5400, minKg: 56.0, maxKg: 184.0, difficulty: 0.95, sheet: 'fishGoa', sheetIndex: 11,
+    caveGiant: true,
+    palette: { body: '#22d3ee', belly: '#ecfeff', fin: '#e879f9', stripe: '#a855f7', eye: '#ffffff' },
+    flavor: '[Goa Kristal] Sirip sayapnya berkibar layaknya burung phoenix kosmik!',
+  },
+  {
+    id: 'penyu_rune', name: 'Penyu Rune Kuno', rarity: 'mythic', island: 'goa', minTier: 5, weight: 30,
+    coins: 4800, points: 6200, minKg: 94.0, maxKg: 276.0, difficulty: 0.96, sheet: 'fishGoaEndgame', sheetIndex: 0,
+    caveGiant: true,
+    palette: { body: '#1e3a8a', belly: '#93c5fd', fin: '#38bdf8', stripe: '#c084fc', eye: '#38bdf8' },
+    flavor: '[Goa Kristal] Penyu purba raksasa berukiran rune kuno & puncak ametis!',
+  },
+  {
+    id: 'leviathan_kosmik', name: 'Leviathan Kosmik', rarity: 'secret', island: 'goa', minTier: 5, weight: 30,
+    coins: 7200, points: 9800, minKg: 120.0, maxKg: 340.0, difficulty: 0.98, sheet: 'fishGoaEndgame', sheetIndex: 1,
+    caveGiant: true,
+    palette: { body: '#1e40af', belly: '#93c5fd', fin: '#38bdf8', stripe: '#a855f7', eye: '#22d3ee' },
+    flavor: '[Goa Kristal] Ular naga galaksi kolosal — mampu memutus joran di bawah Tier 6!',
+  },
+  {
+    id: 'kraken_void', name: 'Kraken Dimensi', rarity: 'secret', island: 'goa', minTier: 5, weight: 27,
+    coins: 8400, points: 11500, minKg: 105.0, maxKg: 310.0, difficulty: 0.98, sheet: 'fishGoaEndgame', sheetIndex: 2,
+    caveGiant: true,
+    palette: { body: '#7e22ce', belly: '#e9d5ff', fin: '#a855f7', stripe: '#38bdf8', eye: '#22d3ee' },
+    flavor: '[Goa Kristal] Kraken kristal lintas dimensi bertentakel energi kosmik!',
+  },
+  {
+    id: 'paus_astral', name: 'Paus Astral Galaksi', rarity: 'secret', island: 'goa', minTier: 5, weight: 24,
+    coins: 9800, points: 13500, minKg: 150.0, maxKg: 420.0, difficulty: 0.99, sheet: 'fishGoaEndgame', sheetIndex: 3,
+    caveGiant: true,
+    palette: { body: '#312e81', belly: '#c7d2fe', fin: '#6366f1', stripe: '#38bdf8', eye: '#fde047' },
+    flavor: '[Goa Kristal] Paus bintang raksasa bercincin halo surgawi!',
+  },
+  {
+    id: 'dewa_kristal', name: 'Ikan Dewa Kristal', rarity: 'secret', island: 'goa', minTier: 5, weight: 19,
+    coins: 12000, points: 16800, minKg: 130.0, maxKg: 380.0, difficulty: 0.99, sheet: 'fishGoaEndgame', sheetIndex: 4,
+    caveGiant: true,
+    palette: { body: '#f8fafc', belly: '#e0f2fe', fin: '#38bdf8', stripe: '#fbbf24', eye: '#38bdf8' },
+    flavor: '[Goa Kristal] Entitas koi kristal bersayap penguasa tertinggi Goa Kristal!',
   },
 ];
 
