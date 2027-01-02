@@ -137,6 +137,8 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         happyTimer: 0,
         bubbleDuration: 0,
         bubbleSpecies: null,
+        bubbleKg: 0,
+        catchBurstPending: false,
         chatText: freshChat ? peerData.lastChat.text : '',
         chatTimer: freshChat ? 5.5 : 0,
         lastSeenChatAt: peerData.lastChat?.at || 0,
@@ -165,7 +167,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         prev.lastSeenCatchAt = peerData.lastCatch.at;
         prev.happyTimer = 2.4;
         prev.bubbleSpecies = findSpecies(peerData.lastCatch.speciesId);
+        prev.bubbleKg = Number(peerData.lastCatch.kg) || 1;
         prev.bubbleDuration = 3.8;
+        prev.catchBurstPending = true;
         if (peerData.lastCatch.rarity && peerData.lastCatch.rarity !== 'trash' && peerData.lastCatch.rarity !== 'common' && peerData.lastCatch.rarity !== 'uncommon') {
           callbacks.onToast?.(`★ ${prev.name} dapat ${peerData.lastCatch.speciesName} (${peerData.lastCatch.kg}kg)!`, '#fde047');
         }
@@ -223,7 +227,9 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       if (peer) {
         peer.happyTimer = 2.4;
         peer.bubbleSpecies = sp;
+        peer.bubbleKg = Number(msg.kg) || 1;
         peer.bubbleDuration = 3.8;
+        peer.catchBurstPending = true;
       }
       if (msg.rarity && msg.rarity !== 'trash' && msg.rarity !== 'common' && msg.rarity !== 'uncommon') {
         callbacks.onToast?.(`★ ${msg.name} dapat ${msg.speciesName} (${msg.kg}kg)!`, '#fde047');

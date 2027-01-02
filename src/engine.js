@@ -899,21 +899,84 @@ export function createGameEngine(platform) {
       }
 
       rp._prevPhase = phase;
+
+      // Trigger remote player's upward-spinning fish launch & water splash on fresh catch!
+      if (rp.catchBurstPending && rp.bubbleSpecies) {
+        rp.catchBurstPending = false;
+        rp._catchStartX = rp._visBobberX || waterX;
+        rp._catchStartY = rp._visBobberY || waterY;
+        rp._catchElapsed = 0;
+        rp._catchTotal = rp.bubbleDuration || 3.8;
+        const caughtRar = RARITIES[rp.bubbleSpecies.rarity] || RARITIES.common;
+        if (onScreen) {
+          spawnSplash(rp._catchStartX, rp._catchStartY, 14, caughtRar.color);
+          spawnRipple(rp._catchStartX, rp._catchStartY, 38);
+          if (caughtRar.order >= 6) {
+            spawnBossFishBurst(rp._catchStartX, rp._catchStartY, caughtRar.id, true);
+          }
+        }
+      }
+      if (rp.bubbleDuration > 0 && rp.bubbleSpecies) {
+        rp._catchElapsed = (rp._catchElapsed || 0) + dt;
+        if (onScreen && rp._catchElapsed < 0.72 && Math.random() < dt * 28) {
+          const fT = clamp(rp._catchElapsed / 0.72, 0, 1);
+          const ease = 1 - Math.pow(1 - fT, 3);
+          const fx = lerp(rp._catchStartX ?? waterX, rp.displayX, ease);
+          const fy = lerp(rp._catchStartY ?? waterY, pierY - 120, ease) - Math.sin(fT * Math.PI) * 42;
+          const rar = RARITIES[rp.bubbleSpecies.rarity] || RARITIES.common;
+          particles.push({
+            x: fx + (Math.random() * 10 - 5),
+            y: fy + (Math.random() * 10 - 5),
+            vx: (Math.random() * 2 - 1) * 22,
+            vy: 12 + Math.random() * 18,
+            size: 3,
+            color: Math.random() < 0.4 ? '#ffffff' : rar.color,
+            life: 0.38,
+            maxLife: 0.38,
+            gravity: 45,
+          });
+        }
+      }
     }
     for (const peer of peers) {
       if (peer.island !== curIslandId) continue;
       if (peer.bubbleDuration > 0) {
         peer.bubbleDuration -= dt;
+        peer._catchElapsed = (peer._catchElapsed || 0) + dt;
+        if (peer._catchElapsed < 0.72 && peer.bubbleSpecies && Math.random() < dt * 22) {
+          const fT = clamp(peer._catchElapsed / 0.72, 0, 1);
+          const ease = 1 - Math.pow(1 - fT, 3);
+          const fx = lerp(peer.worldX + 26, peer.worldX, ease);
+          const fy = lerp(pierY + 102, pierY - 118, ease) - Math.sin(fT * Math.PI) * 38;
+          const rar = RARITIES[peer.bubbleSpecies.rarity] || RARITIES.common;
+          particles.push({
+            x: fx + (Math.random() * 8 - 4),
+            y: fy + (Math.random() * 8 - 4),
+            vx: (Math.random() * 2 - 1) * 18,
+            vy: 10 + Math.random() * 16,
+            size: 3,
+            color: Math.random() < 0.4 ? '#ffffff' : rar.color,
+            life: 0.35,
+            maxLife: 0.35,
+            gravity: 45,
+          });
+        }
       } else {
         peer.bubbleTimer -= dt;
         if (peer.bubbleTimer <= 0) {
           const pool = FISH_SPECIES.filter((f) => curIslandId === 'sakura'
             ? f.island === 'sakura'
             : (!f.island || f.island === 'all' || f.island === curIslandId));
-          peer.bubbleSpecies = pool[Math.floor(Math.random() * pool.length)] || FISH_SPECIES[0];
+          const sp = pool[Math.floor(Math.random() * pool.length)] || FISH_SPECIES[0];
+          peer.bubbleSpecies = sp;
+          peer.bubbleKg = Number((sp.minKg + (sp.maxKg - sp.minKg) * Math.random() * 0.75).toFixed(2));
           peer.bubbleDuration = 3.5;
+          peer._catchElapsed = 0;
+          peer._catchTotal = 3.5;
           peer.bubbleTimer = 5.5 + Math.random() * 7.0;
-          spawnRipple(peer.worldX, pierY + 95, 22);
+          const rar = RARITIES[sp.rarity] || RARITIES.common;
+          spawnSplash(peer.worldX + 26, pierY + 102, 10, rar.color);
+          spawnRipple(peer.worldX + 26, pierY + 102, 28);
         }
       }
     }
@@ -2081,12 +2144,19 @@ export function createGameEngine(platform) {
       ctx.fillStyle = '#e2e8f0';
       ctx.fillText(peer.name, px, footY - peerSize - 2 + bob);
 
-      // Cute catch speech bubble with REAL PNG fish!
+      // Frameless spinning upward fish animation above NPC hangout peer (no white frame!)
       if (peer.bubbleDuration > 0 && peer.bubbleSpecies) {
-        const bx = px - 28;
-        const by = footY - peerSize - 52 + bob;
-        drawPixelBox(bx, by, 56, 36, '#ffffff', '#0f172a');
-        sprites.drawFish(ctx, peer.bubbleSpecies, bx + 28, by + 18, 42, 30);
+        const elapsed = peer._catchElapsed ?? (3.5 - peer.bubbleDuration);
+        drawFramelessPeerCatch(
+          peer.bubbleSpecies,
+          peer.bubbleKg || 1,
+          peerBobberX,
+          peerBobberY,
+          px,
+          footY - peerSize - 44 + bob,
+          elapsed,
+          peer._catchTotal || 3.5
+        );
       }
     }
 
@@ -2198,14 +2268,25 @@ export function createGameEngine(platform) {
       ctx.fillStyle = '#a7f3d0';
       ctx.fillText(label, Math.round(rx - tagW / 2 + 13), rpTagY + 8);
 
-      // Chat speech bubble OR catch speech bubble above remote player's head!
+      // Chat speech bubble & frameless spinning upward fish animation above remote player!
       if (rp.chatTimer > 0 && rp.chatText) {
         drawChatBubble(rx, rpTagY, rp.chatText, rp.chatTimer, width);
-      } else if (rp.bubbleDuration > 0 && rp.bubbleSpecies) {
-        const bx = rx - 28;
-        const by = rpTagY - 40;
-        drawPixelBox(bx, by, 56, 36, '#ffffff', '#0f172a');
-        sprites.drawFish(ctx, rp.bubbleSpecies, bx + 28, by + 18, 42, 30);
+      }
+      if (rp.bubbleDuration > 0 && rp.bubbleSpecies) {
+        const elapsed = rp._catchElapsed ?? ((rp._catchTotal || 3.8) - rp.bubbleDuration);
+        const startSX = (rp._catchStartX ?? (rp.displayX + rp.facing * 26)) - camX;
+        const startSY = rp._catchStartY ?? (pierY + 104);
+        const targetY = (rp.chatTimer > 0 && rp.chatText) ? (rpTagY - 82) : (rpTagY - 46);
+        drawFramelessPeerCatch(
+          rp.bubbleSpecies,
+          rp.bubbleKg || 1,
+          startSX,
+          startSY,
+          rx,
+          targetY,
+          elapsed,
+          rp._catchTotal || 3.8
+        );
       }
     }
 
@@ -2746,6 +2827,96 @@ export function createGameEngine(platform) {
         ctx.restore();
       }
     }
+    ctx.restore();
+  }
+
+  function drawFramelessPeerCatch(species, kg, startSX, startSY, targetSX, targetSY, elapsed, totalDur) {
+    const rar = RARITIES[species.rarity] || RARITIES.common;
+    const flyDur = 0.72;
+    const flyT = clamp(elapsed / flyDur, 0, 1);
+    const easeOut = 1 - Math.pow(1 - flyT, 3);
+    const fadeOut = elapsed > totalDur - 0.45
+      ? clamp((totalDur - elapsed) / 0.45, 0, 1)
+      : 1;
+
+    const curX = flyT < 1 ? lerp(startSX, targetSX, easeOut) : targetSX;
+    const hoverBob = flyT >= 1 ? Math.sin((elapsed - flyDur) * 5.2) * 3.5 : 0;
+    const curY = flyT < 1
+      ? lerp(startSY, targetSY, easeOut) - Math.sin(flyT * Math.PI) * 44
+      : targetSY + hoverBob;
+
+    const spinAngle = flyT < 1 ? (easeOut * Math.PI * 4) : Math.sin((elapsed - flyDur) * 3.6) * 0.06;
+    const bossBoost = rar.order >= 6 ? 1.22 : rar.order === 5 ? 1.10 : 1.0;
+    const popScale = (flyT < 1 ? lerp(0.55, 1.05, easeOut) : 1.0 + Math.sin((elapsed - flyDur) * 4) * 0.03) * bossBoost;
+    const fw = Math.round(62 * popScale);
+    const fh = Math.round(46 * popScale);
+
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+
+    // Soft frameless rarity glow (plus rotating starburst rays for Mythic / Secret!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (rar.order >= 6) {
+      ctx.save();
+      ctx.translate(curX, curY);
+      ctx.rotate(time * 2.2);
+      for (let ri = 0; ri < 6; ri++) {
+        ctx.rotate((Math.PI * 2) / 6);
+        ctx.fillStyle = ri % 2 === 0 ? rar.color : '#fde047';
+        ctx.globalAlpha = fadeOut * 0.32;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-5, -42 * popScale);
+        ctx.lineTo(5, -42 * popScale);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    const glowR = (rar.order >= 6 ? 48 : 34) * popScale;
+    const g = ctx.createRadialGradient(curX, curY, 2, curX, curY, glowR);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.50)');
+    g.addColorStop(0.5, rar.color);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = fadeOut * 0.48;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(curX, curY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Spinning/floating frameless fish sprite
+    ctx.save();
+    ctx.translate(Math.round(curX), Math.round(curY));
+    ctx.rotate(spinAngle);
+    sprites.drawFish(ctx, species, 0, 0, fw, fh, false, false);
+    ctx.restore();
+
+    // Compact frameless Fish Name + Weight below the fish once near apex!
+    if (flyT > 0.65) {
+      const txtAlpha = clamp((flyT - 0.65) / 0.35, 0, 1) * fadeOut;
+      ctx.globalAlpha = txtAlpha;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const label = species.name.length > 14 ? species.name.slice(0, 13) + '…' : species.name;
+      const ny = curY + fh * 0.5 + 8;
+      ctx.font = `bold 9px ${FONT_FAMILY}`;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+      ctx.fillText(label, curX + 1, ny + 1);
+      ctx.fillText(label, curX - 1, ny);
+      ctx.fillStyle = rar.color;
+      ctx.fillText(label, curX, ny);
+
+      const wy = ny + 11;
+      const wTxt = `${kg} kg`;
+      ctx.font = `bold 8px ${FONT_FAMILY}`;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+      ctx.fillText(wTxt, curX + 1, wy + 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(wTxt, curX, wy);
+    }
+
     ctx.restore();
   }
 
