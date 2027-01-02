@@ -8,6 +8,7 @@ import {
   ROD_SKINS,
   ROD_RARITY_RATES,
   COSMIC_CRAFT_RECIPE,
+  LAVA_MONOLITH_SEALS,
   DAILY_QUESTS,
   DAILY_ALL_BONUS,
   DAILY_LOGIN_REWARDS,
@@ -64,6 +65,8 @@ function createDefaultState() {
     coins: 0,
     goldCrystals: 0,
     blueRunes: 0,
+    magmaCores: 0,
+    lavaMonolith: { seal1: false, seal2: false, seal3: false, lavaCatches: 0, lavaMythics: 0 },
     points: 0,
     totalCaught: 0,
     equippedRodId: 'bamboo',
@@ -110,6 +113,12 @@ export function createGameState(platform) {
   if (!Array.isArray(state.friends)) state.friends = [];
   state.goldCrystals = Math.max(0, Math.floor(Number(state.goldCrystals) || 0));
   state.blueRunes = Math.max(0, Math.floor(Number(state.blueRunes) || 0));
+  state.magmaCores = Math.max(0, Math.floor(Number(state.magmaCores) || 0));
+  if (!state.lavaMonolith || typeof state.lavaMonolith !== 'object') {
+    state.lavaMonolith = { seal1: false, seal2: false, seal3: false, lavaCatches: 0, lavaMythics: 0 };
+  }
+  state.lavaMonolith.lavaCatches = Math.max(0, Math.floor(Number(state.lavaMonolith.lavaCatches) || 0));
+  state.lavaMonolith.lavaMythics = Math.max(0, Math.floor(Number(state.lavaMonolith.lavaMythics) || 0));
   if (!state.collection || typeof state.collection !== 'object') state.collection = {};
   if (!state.dailyQuests || typeof state.dailyQuests !== 'object') state.dailyQuests = createFreshDailyState();
   if (!state.dailyQuests.progress || typeof state.dailyQuests.progress !== 'object') {
@@ -148,6 +157,33 @@ export function createGameState(platform) {
     return RODS.find((r) => r.id === state.equippedRodId) || RODS[0];
   }
 
+  // Home-Turf Rod Mastery:
+  // Tier-6 Cosmic Crystal gets full T6 speed/pull in Goa Kristal; elsewhere pulls like T5 (while keeping 2x Luck everywhere!).
+  // Tier-7 Lava Magma gets full T7 speed/pull in Goa Lava; elsewhere pulls like T5 (while keeping 2.5x Luck everywhere!).
+  function getEffectiveRodStats(islandIdOverride = null) {
+    const rod = getEquippedRod();
+    const t5 = RODS.find((r) => r.tier === 5) || rod;
+    const islId = islandIdOverride || state.currentIslandId || 'chibi';
+    if (rod.homeIsland && rod.homeIsland !== islId) {
+      return {
+        rod,
+        isHomeBoosted: false,
+        biteSpeed: t5.biteSpeed,
+        zoneSize: t5.zoneSize,
+        catchPower: t5.catchPower,
+        pullTier: 5,
+      };
+    }
+    return {
+      rod,
+      isHomeBoosted: Boolean(rod.homeIsland && rod.homeIsland === islId),
+      biteSpeed: rod.biteSpeed,
+      zoneSize: rod.zoneSize,
+      catchPower: rod.catchPower,
+      pullTier: rod.tier,
+    };
+  }
+
   function getCurrentIsland() {
     return ISLANDS.find((i) => i.id === state.currentIslandId) || ISLANDS[0];
   }
@@ -175,13 +211,17 @@ export function createGameState(platform) {
     const baseRates = ROD_RARITY_RATES[rod.tier] || ROD_RARITY_RATES[1];
 
     // Apply 2x Luck Party boost to Epic, Legendary, Mythic & Secret if active in room!
-    // Goa Kristal also naturally has a richer Mythic & Secret concentration!
+    // Goa Kristal has higher Mythic & Secret; Goa Lava keeps Mythic lively for Inti Magma & Seal 2,
+    // while Secret in Goa Lava is slightly rarer & more prestigious!
     const boosted = {};
     for (const [k, pct] of Object.entries(baseRates)) {
       let mult = luckPartyActive && (k === 'epic' || k === 'legendary' || k === 'mythic' || k === 'secret') ? 2.0 : 1.0;
       if (islandId === 'goa') {
         if (k === 'mythic') mult *= 1.4;
         if (k === 'secret') mult *= 1.65;
+      } else if (islandId === 'lava') {
+        if (k === 'mythic') mult *= 1.35;
+        if (k === 'secret') mult *= 0.70;
       }
       boosted[k] = pct * mult;
     }
@@ -198,17 +238,17 @@ export function createGameState(platform) {
       }
     }
 
-    // Pick species matching island + rarity (Kuil Sakura & Goa Kristal have full Common->Secret ecosystems;
+    // Pick species matching island + rarity (Kuil Sakura, Goa Kristal & Goa Lava have full ecosystems;
     // global crafting materials like Kristal Emas can be fished in ALL locations!)
     const matchesIsland = (f) => {
       if (f.isMaterial && f.island === 'all') return true;
-      if (islandId === 'sakura' || islandId === 'goa') {
+      if (islandId === 'sakura' || islandId === 'goa' || islandId === 'lava') {
         return chosenRarity === 'trash' ? (!f.island || f.island === 'all') : f.island === islandId;
       }
       return !f.island || f.island === 'all' || f.island === islandId;
     };
     const pool = FISH_SPECIES.filter((f) => f.rarity === chosenRarity && f.minTier <= rod.tier && matchesIsland(f));
-    const fallbackMatches = (f) => (islandId === 'sakura' || islandId === 'goa')
+    const fallbackMatches = (f) => (islandId === 'sakura' || islandId === 'goa' || islandId === 'lava')
       ? (f.island === islandId || f.rarity === 'trash' || (f.isMaterial && f.island === 'all'))
       : (!f.island || f.island === 'all' || f.island === islandId);
     const candidates = pool.length > 0 ? pool : FISH_SPECIES.filter((f) => f.minTier <= rod.tier && fallbackMatches(f));
@@ -252,6 +292,14 @@ export function createGameState(platform) {
     if (rarOrder >= 4) dp.catch_epic_plus = (dp.catch_epic_plus || 0) + 1;
     if (rarOrder >= 6) dp.catch_mythic_plus = (dp.catch_mythic_plus || 0) + 1;
     if (!species.isMaterial && kg >= 40) dp.catch_heavy_40 = (dp.catch_heavy_40 || 0) + 1;
+
+    // Track Goa Lava 3-Seal Monolith Ritual progress!
+    if (state.currentIslandId === 'lava') {
+      state.lavaMonolith.lavaCatches = (state.lavaMonolith.lavaCatches || 0) + 1;
+      if (!species.isMaterial && rarOrder >= 6) {
+        state.lavaMonolith.lavaMythics = (state.lavaMonolith.lavaMythics || 0) + 1;
+      }
+    }
 
     const prev = state.collection[species.id];
     const isNew = !prev;
@@ -440,6 +488,44 @@ export function createGameState(platform) {
     state.equippedRodId = rod.id;
     save();
     return { ok: true, action: 'crafted', rod };
+  }
+
+  function unlockLavaSeal(sealNumber) {
+    const rod = RODS.find((r) => r.id === LAVA_MONOLITH_SEALS.rodId);
+    const m = state.lavaMonolith;
+    if (sealNumber === 1) {
+      if (m.seal1) return { ok: false, reason: 'already' };
+      if ((m.lavaCatches || 0) < LAVA_MONOLITH_SEALS.seal1.lavaCatches) return { ok: false, reason: 'lavaCatches' };
+      if ((state.goldCrystals || 0) < LAVA_MONOLITH_SEALS.seal1.goldCrystals) return { ok: false, reason: 'goldCrystals' };
+      state.goldCrystals -= LAVA_MONOLITH_SEALS.seal1.goldCrystals;
+      m.seal1 = true;
+      save();
+      return { ok: true, seal: 1 };
+    }
+    if (sealNumber === 2) {
+      if (!m.seal1) return { ok: false, reason: 'prevSeal' };
+      if (m.seal2) return { ok: false, reason: 'already' };
+      if ((m.lavaMythics || 0) < LAVA_MONOLITH_SEALS.seal2.lavaMythics) return { ok: false, reason: 'lavaMythics' };
+      if ((state.magmaCores || 0) < LAVA_MONOLITH_SEALS.seal2.magmaCores) return { ok: false, reason: 'magmaCores' };
+      state.magmaCores -= LAVA_MONOLITH_SEALS.seal2.magmaCores;
+      m.seal2 = true;
+      save();
+      return { ok: true, seal: 2 };
+    }
+    if (sealNumber === 3) {
+      if (!m.seal1 || !m.seal2) return { ok: false, reason: 'prevSeal' };
+      if (m.seal3 && state.ownedRodIds.includes(LAVA_MONOLITH_SEALS.rodId)) return { ok: false, reason: 'already', rod };
+      if (state.coins < LAVA_MONOLITH_SEALS.seal3.coins) return { ok: false, reason: 'coins' };
+      state.coins -= LAVA_MONOLITH_SEALS.seal3.coins;
+      m.seal3 = true;
+      if (!state.ownedRodIds.includes(LAVA_MONOLITH_SEALS.rodId)) {
+        state.ownedRodIds.push(LAVA_MONOLITH_SEALS.rodId);
+      }
+      state.equippedRodId = LAVA_MONOLITH_SEALS.rodId;
+      save();
+      return { ok: true, seal: 3, rod };
+    }
+    return { ok: false, reason: 'invalid' };
   }
 
   function buyOrEquipSkin(skinId) {
@@ -736,6 +822,7 @@ export function createGameState(platform) {
     save,
     setCharacter,
     getEquippedRod,
+    getEffectiveRodStats,
     getCurrentIsland,
     getEquippedPet,
     getEquippedBobber,
@@ -754,6 +841,7 @@ export function createGameState(platform) {
     getSellableSummary,
     buyOrEquipRod,
     craftCosmicCrystalRod,
+    unlockLavaSeal,
     buyOrEquipSkin,
     buyOrEquipPet,
     buyOrEquipBobber,

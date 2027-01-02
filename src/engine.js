@@ -9,6 +9,7 @@ import {
   RODS,
   ROD_SKINS,
   COSMIC_CRAFT_RECIPE,
+  LAVA_MONOLITH_SEALS,
   DAILY_ALL_BONUS,
   DAILY_LOGIN_REWARDS,
   ISLANDS,
@@ -139,6 +140,7 @@ export function createGameEngine(platform) {
     lineSnapChecked50: false,
     lineSnapChecked80: false,
     lineSnapWarning: false,
+    lineSnapIsBurn: false,
     crystalZapTimer: 1.2,
     crystalStunTimer: 0,
   };
@@ -278,17 +280,24 @@ export function createGameEngine(platform) {
   }
 
   function isAtFishShop() {
-    if (store.getCurrentIsland().id === 'goa') return false;
+    const id = store.getCurrentIsland().id;
+    if (id === 'goa' || id === 'lava') return false;
     return Math.abs(player.x - WORLD.fishShopX) <= WORLD.interactRadius;
   }
 
   function isAtRodShop() {
-    if (store.getCurrentIsland().id === 'goa') return false;
+    const id = store.getCurrentIsland().id;
+    if (id === 'goa' || id === 'lava') return false;
     return Math.abs(player.x - WORLD.rodShopX) <= WORLD.interactRadius;
   }
 
   function isAtAltar() {
     if (store.getCurrentIsland().id !== 'goa') return false;
+    return Math.abs(player.x - WORLD.altarX) <= WORLD.interactRadius + 24;
+  }
+
+  function isAtMonolith() {
+    if (store.getCurrentIsland().id !== 'lava') return false;
     return Math.abs(player.x - WORLD.altarX) <= WORLD.interactRadius + 24;
   }
 
@@ -448,6 +457,8 @@ export function createGameEngine(platform) {
     if (rodSkinId && rodSkinId !== 'none') {
       const fxMap = { thunder: 'lightning', arcane: 'magic', beam: 'beam', dragon: 'dragon' };
       type = fxMap[rodSkinId] || null;
+    } else if (rodId === 'lava_magma') {
+      type = 'lava_magma';
     } else if (rodId === 'crystal_cosmic') {
       type = 'cosmic_crystal';
     }
@@ -459,7 +470,7 @@ export function createGameEngine(platform) {
         ? 1.55
         : type === 'beam'
           ? 1.35
-          : type === 'cosmic_crystal'
+          : type === 'cosmic_crystal' || type === 'lava_magma'
             ? 2.35
             : 1.90;
     // Pre-generate jagged lightning segments & branches for thunder strike
@@ -489,7 +500,9 @@ export function createGameEngine(platform) {
       branches,
     });
 
-    if (type === 'cosmic_crystal') {
+    if (type === 'lava_magma') {
+      screenShake = Math.max(screenShake, 11.5);
+    } else if (type === 'cosmic_crystal') {
       screenShake = Math.max(screenShake, 11.0);
     } else if (type === 'dragon') {
       screenShake = Math.max(screenShake, 7.5);
@@ -544,6 +557,32 @@ export function createGameEngine(platform) {
       spawnRipple(worldX, waterY, 96);
       spawnRipple(worldX, waterY, 64);
       spawnRipple(worldX, waterY, 132);
+      return;
+    }
+
+    if (type === 'lava_magma') {
+      // Tier-7 Joran Magma Purba: Volcanic magma eruption & blazing ember/star shower!
+      const magmaPal = ['#ffffff', '#fef08a', '#facc15', '#fb923c', '#ef4444', '#dc2626'];
+      for (let i = 0; i < 88; i++) {
+        const isStar = i < 30;
+        const ang = -Math.PI * (0.04 + Math.random() * 0.92);
+        const spd = (isStar ? 75 : 55) + Math.random() * 195;
+        particles.push({
+          x: worldX + (Math.random() * 26 - 13),
+          y: waterY + (Math.random() * 12 - 6),
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 45,
+          size: isStar ? (4 + Math.floor(Math.random() * 4)) : (3 + Math.floor(Math.random() * 4)),
+          shape: isStar ? 'star' : 'square',
+          color: magmaPal[i % magmaPal.length],
+          life: 1.05 + Math.random() * 0.85,
+          maxLife: 1.95,
+          gravity: isStar ? 55 : 155,
+        });
+      }
+      spawnRipple(worldX, waterY, 102);
+      spawnRipple(worldX, waterY, 68);
+      spawnRipple(worldX, waterY, 138);
       return;
     }
 
@@ -723,11 +762,12 @@ export function createGameEngine(platform) {
     fishing.castProgress = 0;
     fishing.bobberStartX = player.x + player.facing * 32;
     fishing.bobberStartY = pierY - 36;
+    const eff = store.getEffectiveRodStats();
     fishing.targetX = clamp(player.x + (Math.random() * 76 - 38), WORLD.pierStartX + 42, WORLD.pierEndX - 18);
     fishing.targetY = clamp(pierY + 95 + Math.random() * 58, pierY + 75, height - 185);
     fishing.bobberX = fishing.bobberStartX;
     fishing.bobberY = fishing.bobberStartY;
-    fishing.waitDuration = (1.2 + Math.random() * 1.7) / rod.biteSpeed;
+    fishing.waitDuration = (1.2 + Math.random() * 1.7) / eff.biteSpeed;
     fishing.timer = 0;
     fishing.hooked = null;
     fishing.splashGlow = 0;
@@ -747,27 +787,30 @@ export function createGameEngine(platform) {
 
   function triggerHook() {
     if (fishing.phase !== 'bite') return;
-    const rod = store.getEquippedRod();
+    const eff = store.getEffectiveRodStats();
     const party = net.getRoomParty();
     const caught = store.rollFish({ luckPartyActive: party.active });
     const rarity = RARITIES[caught.species.rarity];
 
     fishing.hooked = caught;
     fishing.phase = 'reeling';
-    const inGoa = store.getCurrentIsland().id === 'goa';
-    const underTier6 = rod.tier < 6;
-    fishing.zoneSize = clamp(rod.zoneSize - caught.species.difficulty * 0.06 - (inGoa && underTier6 ? 0.03 : 0), 0.20, 0.48);
+    const curIsl = store.getCurrentIsland().id;
+    const isGoaHard = curIsl === 'goa' && eff.pullTier < 6;
+    const isLavaHard = curIsl === 'lava' && eff.pullTier < 7;
+    const isHardZone = isGoaHard || isLavaHard;
+    fishing.zoneSize = clamp(eff.zoneSize - caught.species.difficulty * 0.06 - (isLavaHard ? 0.04 : isGoaHard ? 0.03 : 0), 0.19, 0.50);
     fishing.zonePos = 0.5;
     fishing.zoneVel = 0;
     fishing.fishPos = 0.5;
     fishing.fishVel = 0;
     fishing.fishTarget = 0.34 + Math.random() * 0.32;
-    fishing.fishRetargetTimer = inGoa && underTier6 ? 0.82 : 1.25;
+    fishing.fishRetargetTimer = isLavaHard ? 0.72 : isGoaHard ? 0.82 : 1.25;
     fishing.progress = clamp(0.38 - (rarity.order - 1) * 0.035, 0.20, 0.38);
     fishing.splashGlow = 1.0;
     fishing.lineSnapChecked50 = false;
     fishing.lineSnapChecked80 = false;
-    fishing.lineSnapWarning = Boolean(inGoa && underTier6 && rarity.order >= 7);
+    fishing.lineSnapWarning = Boolean(isHardZone && rarity.order >= 7);
+    fishing.lineSnapIsBurn = Boolean(isLavaHard && rarity.order >= 7);
     fishing.crystalZapTimer = 1.1;
     fishing.crystalStunTimer = 0;
 
@@ -833,7 +876,7 @@ export function createGameEngine(platform) {
         width * 0.5,
         height * 0.40,
         `+1 ${caught.species.name.toUpperCase()} (Total: ${result.materialTotal}) • INVENTORY!`,
-        result.materialKey === 'blueRunes' ? '#38bdf8' : '#fde047'
+        result.materialKey === 'magmaCores' ? '#fb923c' : result.materialKey === 'blueRunes' ? '#38bdf8' : '#fde047'
       );
     } else {
       addFloatText(width * 0.5, height * 0.40, `+${caught.points} POIN • MASUK TAS!`, '#fef08a');
@@ -1052,7 +1095,7 @@ export function createGameEngine(platform) {
           if (onScreen) {
             spawnBobberSplash(waterX, waterY, rpBobberId);
             spawnRipple(waterX, waterY, 34);
-            if ((rp.rodSkinId && rp.rodSkinId !== 'none') || rp.rodId === 'crystal_cosmic') {
+            if ((rp.rodSkinId && rp.rodSkinId !== 'none') || rp.rodId === 'crystal_cosmic' || rp.rodId === 'lava_magma') {
               spawnRodSplashVFX(waterX, waterY, rp.rodSkinId, rp.rodId);
             }
           }
@@ -1260,7 +1303,7 @@ export function createGameEngine(platform) {
         spawnRipple(fishing.targetX, fishing.targetY, 34);
         const myRodSkin = store.state.equippedRodSkinId || 'none';
         const myRodId = store.state.equippedRodId || 'bamboo';
-        if (myRodSkin !== 'none' || myRodId === 'crystal_cosmic') {
+        if (myRodSkin !== 'none' || myRodId === 'crystal_cosmic' || myRodId === 'lava_magma') {
           spawnRodSplashVFX(fishing.targetX, fishing.targetY, myRodSkin, myRodId);
           platform.vibrate('medium');
         }
@@ -1295,14 +1338,16 @@ export function createGameEngine(platform) {
         failCatch('Terlambat tarik!');
       }
     } else if (fishing.phase === 'reeling' && fishing.hooked) {
-      const rod = store.getEquippedRod();
+      const eff = store.getEffectiveRodStats();
       const diff = fishing.hooked.species.difficulty;
       const rarity = RARITIES[fishing.hooked.species.rarity];
-      const inGoa = store.getCurrentIsland().id === 'goa';
-      const isGoaHard = inGoa && rod.tier < 6;
+      const curIsl = store.getCurrentIsland().id;
+      const isGoaHard = curIsl === 'goa' && eff.pullTier < 6;
+      const isLavaHard = curIsl === 'lava' && eff.pullTier < 7;
+      const isHardZone = isGoaHard || isLavaHard;
 
       const holdActive = isHolding || platform.isKeyDown('Space');
-      const heavyDrag = (1 - rarity.weightPull * 0.45) * (isGoaHard ? 0.88 : 1.0);
+      const heavyDrag = (1 - rarity.weightPull * 0.45) * (isLavaHard ? 0.84 : isGoaHard ? 0.88 : 1.0);
       const accel = holdActive ? (1.42 * heavyDrag) : (-1.26 - rarity.weightPull * 0.25);
       const maxZoneVel = 0.72 * (1 - rarity.weightPull * 0.22);
 
@@ -1339,25 +1384,29 @@ export function createGameEngine(platform) {
         fishing.fishRetargetTimer -= dt;
       }
       if (fishing.fishRetargetTimer <= 0) {
-        const span = (0.22 + diff * 0.34) * (isGoaHard ? 1.24 : 1.0);
+        const span = (0.22 + diff * 0.34) * (isLavaHard ? 1.30 : isGoaHard ? 1.24 : 1.0);
         const step = (Math.random() * 2 - 1) * span;
         fishing.fishTarget = clamp(fishing.fishPos + step, 0.09, 0.91);
-        if (Math.abs(fishing.fishTarget - fishing.fishPos) < (isGoaHard ? 0.16 : 0.10)) {
+        if (Math.abs(fishing.fishTarget - fishing.fishPos) < (isHardZone ? 0.16 : 0.10)) {
           fishing.fishTarget = fishing.fishPos > 0.5 ? 0.20 : 0.80;
         }
         const baseRetarget = clamp(1.55 - diff * 0.60 + Math.random() * 0.55, 0.80, 2.0);
-        fishing.fishRetargetTimer = isGoaHard ? clamp(baseRetarget * 0.62, 0.45, 1.25) : baseRetarget;
+        fishing.fishRetargetTimer = isLavaHard
+          ? clamp(baseRetarget * 0.56, 0.42, 1.15)
+          : isGoaHard
+            ? clamp(baseRetarget * 0.62, 0.45, 1.25)
+            : baseRetarget;
       }
 
       const stunSlowMult = isStunned ? 0.24 : 1.0;
-      const maxFishSpeed = (0.15 + diff * 0.27) * (isGoaHard ? 1.36 : 1.0) * stunSlowMult;
-      const desiredVel = clamp((fishing.fishTarget - fishing.fishPos) * (isGoaHard ? 2.55 : 2.0), -maxFishSpeed, maxFishSpeed);
-      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * (isStunned ? 7.5 : isGoaHard ? 4.8 : 3.6)));
+      const maxFishSpeed = (0.15 + diff * 0.27) * (isLavaHard ? 1.44 : isGoaHard ? 1.36 : 1.0) * stunSlowMult;
+      const desiredVel = clamp((fishing.fishTarget - fishing.fishPos) * (isHardZone ? 2.65 : 2.0), -maxFishSpeed, maxFishSpeed);
+      fishing.fishVel = lerp(fishing.fishVel, desiredVel, Math.min(1, dt * (isStunned ? 7.5 : isHardZone ? 5.0 : 3.6)));
       fishing.fishPos = clamp(fishing.fishPos + fishing.fishVel * dt, 0.08, 0.92);
 
       const inZone = Math.abs(fishing.fishPos - fishing.zonePos) <= halfZone + 0.03;
-      const fillRate = (rod.catchPower + 0.04) * rarity.fillMult * (isGoaHard ? 0.68 : 1.0);
-      const drainRate = (0.075 + diff * 0.05) * rarity.drainMult * (isGoaHard ? 1.18 : 1.0);
+      const fillRate = (eff.catchPower + 0.04) * rarity.fillMult * (isLavaHard ? 0.62 : isGoaHard ? 0.68 : 1.0);
+      const drainRate = (0.075 + diff * 0.05) * rarity.drainMult * (isLavaHard ? 1.24 : isGoaHard ? 1.18 : 1.0);
 
       if (inZone) {
         fishing.progress += fillRate * dt;
@@ -1365,19 +1414,19 @@ export function createGameEngine(platform) {
         fishing.progress -= drainRate * dt;
       }
 
-      // Goa Kristal Secret Line-Snap Hazard if player's rod is below Tier 6!
-      if (isGoaHard && rarity.order >= 7) {
+      // Goa Kristal (<T6) & Goa Lava (<T7) Secret Line-Snap / Magma-Burn Hazard!
+      if (isHardZone && rarity.order >= 7) {
         if (!fishing.lineSnapChecked50 && fishing.progress >= 0.52) {
           fishing.lineSnapChecked50 = true;
-          if (Math.random() < 0.28) {
-            failCatch('⚡ TALI PUTUS! BUTUH JORAN TIER 6!', true);
+          if (Math.random() < (isLavaHard ? 0.30 : 0.28)) {
+            failCatch(isLavaHard ? '🔥 TALI TERBAKAR PUTUS! BUTUH TIER 7!' : '⚡ TALI PUTUS! BUTUH JORAN TIER 6!', true);
             return;
           }
         }
         if (!fishing.lineSnapChecked80 && fishing.progress >= 0.80) {
           fishing.lineSnapChecked80 = true;
-          if (Math.random() < 0.30) {
-            failCatch('⚡ TALI PUTUS! CRAFT KRISTAL KOSMIK!', true);
+          if (Math.random() < (isLavaHard ? 0.32 : 0.30)) {
+            failCatch(isLavaHard ? '🔥 TALI MELELEH! BUKA MONOLITH TIER 7!' : '⚡ TALI PUTUS! CRAFT KRISTAL KOSMIK!', true);
             return;
           }
         }
@@ -2128,15 +2177,19 @@ export function createGameEngine(platform) {
 
     // 1. REAL PIXEL-ART SKY & DISTANT LANDSCAPE PNG (Per-Island Backdrop!)
     const isGoa = island.id === 'goa';
+    const isLava = island.id === 'lava';
+    const isCave = isGoa || isLava;
     const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width, island.id);
     if (!drewSky) {
-      const skyBands = isGoa
-        ? ['#090d24', '#0f172a', '#1e1b4b', '#312e81', '#1e3a8a', '#172554']
-        : island.id === 'sakura'
-          ? ['#38bdf8', '#7dd3fc', '#bae6fd', '#fce7f3', '#fbcfe8', '#fed7aa']
-          : island.id === 'rawa'
-            ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
-            : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
+      const skyBands = isLava
+        ? ['#1c0a0a', '#2e100a', '#450a0a', '#7c2d12', '#9a3412', '#c2410c']
+        : isGoa
+          ? ['#090d24', '#0f172a', '#1e1b4b', '#312e81', '#1e3a8a', '#172554']
+          : island.id === 'sakura'
+            ? ['#38bdf8', '#7dd3fc', '#bae6fd', '#fce7f3', '#fbcfe8', '#fed7aa']
+            : island.id === 'rawa'
+              ? ['#0d9488', '#14b8a6', '#2dd4bf', '#5eead4', '#99f6e4', '#ccfbf1']
+              : ['#0284c7', '#38bdf8', '#60a5fa', '#7dd3fc', '#bae6fd', '#fde68a'];
       const bandH = Math.ceil(horizonY / skyBands.length);
       skyBands.forEach((col, i) => {
         ctx.fillStyle = col;
@@ -2159,8 +2212,8 @@ export function createGameEngine(platform) {
       }
     }
 
-    // Animated Gliding Pixel Seagulls over outdoor skies (skipped inside underground Goa Kristal!)
-    if (!isGoa) {
+    // Animated Gliding Pixel Seagulls over outdoor skies (skipped inside underground Goa Kristal & Goa Lava!)
+    if (!isCave) {
       for (const g of seagulls) {
         const gx = Math.round(g.x - camX * 0.45);
         if (gx < -20 || gx > width + 20) continue;
@@ -2195,20 +2248,22 @@ export function createGameEngine(platform) {
       }
     }
 
-    // Swaying underwater seaweed silhouettes
-    const seaFloorY = height - 66;
-    for (let wx = 20; wx < WORLD.width; wx += 58) {
-      const sx = Math.round(wx - camX);
-      if (sx < -40 || sx > width + 40) continue;
-      const sway = Math.round(Math.sin(time * 2.2 + wx * 0.04) * 3);
-      const h = 22 + ((wx * 13) % 28);
-      ctx.fillStyle = '#064e3b';
-      ctx.fillRect(sx + sway, seaFloorY - h, 6, h);
-      ctx.fillRect(sx + 9 - sway, seaFloorY - Math.round(h * 0.7), 5, Math.round(h * 0.7));
+    // Swaying underwater seaweed silhouettes (skipped inside molten Goa Lava!)
+    if (!isLava) {
+      const seaFloorY = height - 66;
+      for (let wx = 20; wx < WORLD.width; wx += 58) {
+        const sx = Math.round(wx - camX);
+        if (sx < -40 || sx > width + 40) continue;
+        const sway = Math.round(Math.sin(time * 2.2 + wx * 0.04) * 3);
+        const h = 22 + ((wx * 13) % 28);
+        ctx.fillStyle = '#064e3b';
+        ctx.fillRect(sx + sway, seaFloorY - h, 6, h);
+        ctx.fillRect(sx + 9 - sway, seaFloorY - Math.round(h * 0.7), 5, Math.round(h * 0.7));
+      }
     }
 
-    // Rising bubbles & underwater fish shadows
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+    // Rising bubbles (molten golden lava bubbles in Goa Lava!) & underwater fish shadows
+    ctx.fillStyle = isLava ? 'rgba(254, 240, 138, 0.55)' : 'rgba(186, 230, 253, 0.42)';
     for (const b of seaBubbles) {
       const bx = Math.round(b.x - camX + Math.sin(time * 3 + b.x) * 3);
       const by = Math.round(pierY + 55 + b.yOff * (height - pierY - 125));
@@ -2219,22 +2274,22 @@ export function createGameEngine(platform) {
       const sx = Math.round(s.x - camX);
       if (sx < -40 || sx > width + 40) continue;
       const sy = Math.round(s.yRatio * height);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.fillStyle = isLava ? 'rgba(69, 10, 10, 0.36)' : 'rgba(15, 23, 42, 0.28)';
       ctx.fillRect(sx - s.size / 2, sy - 4, s.size, 8);
       const tailX = s.dir > 0 ? sx - s.size / 2 - 5 : sx + s.size / 2;
       ctx.fillRect(tailX, sy - 6, 5, 12);
     }
 
-    // 3. GRAND PIXEL TERRAIN — BEACH ISLAND vs RAWA LAGOON vs SAKURA ZEN TERRACE vs GOA KRISTAL!
+    // 3. GRAND PIXEL TERRAIN — BEACH | RAWA | SAKURA | GOA KRISTAL | GOA LAVA!
     const isRawa = island.id === 'rawa';
     const isSakura = island.id === 'sakura';
     const islandDrawX = -24 - camX;
     const islandDrawW = 735;
-    const islandDrawH = isGoa ? 148 : isSakura ? 170 : 200;
-    const islandTopY = isGoa ? (islandGroundY - 22) : isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
+    const islandDrawH = isLava ? 132 : isGoa ? 148 : isSakura ? 170 : 200;
+    const islandTopY = isLava ? (islandGroundY - 16) : isGoa ? (islandGroundY - 22) : isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
 
-    // Gentle animated sea foam along beach/lagoon shoreline (skipped on Sakura stone terrace & Goa!)
-    if (!isSakura && !isGoa) {
+    // Gentle animated sea foam along beach/lagoon shoreline (skipped on Sakura terrace & Caves!)
+    if (!isSakura && !isCave) {
       const foamShift = Math.round(Math.sin(time * 2.4) * 3);
       ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
       ctx.fillRect(Math.round(islandDrawX + 10), Math.round(islandTopY + islandDrawH - 12 + foamShift), islandDrawW - 30, 6);
@@ -2242,13 +2297,72 @@ export function createGameEngine(platform) {
 
     const drewIsland = sprites.drawIslandTerrain(ctx, islandDrawX, islandTopY, islandDrawW, islandDrawH, island.id);
     if (!drewIsland) {
-      ctx.fillStyle = isGoa ? '#1e1b4b' : isSakura ? '#57534e' : isRawa ? '#0f766e' : '#15803d';
+      ctx.fillStyle = isLava ? '#292524' : isGoa ? '#1e1b4b' : isSakura ? '#57534e' : isRawa ? '#0f766e' : '#15803d';
       ctx.fillRect(Math.round(-camX), islandGroundY - 82, WORLD.islandEndX, 82);
-      ctx.fillStyle = isGoa ? '#312e81' : isSakura ? '#a8a29e' : isRawa ? '#99f6e4' : '#fde68a';
+      ctx.fillStyle = isLava ? '#44403c' : isGoa ? '#312e81' : isSakura ? '#a8a29e' : isRawa ? '#99f6e4' : '#fde68a';
       ctx.fillRect(Math.round(-camX), islandGroundY, WORLD.islandEndX, 46);
     }
 
-    if (isGoa) {
+    if (isLava) {
+      // === GOA LAVA PURBA: NO SHOPS, NO NPCs — VOLCANIC PROPS & 3-SEAL MAGMA MONOLITH! ===
+      drawSoftShadow(106 - camX, islandGroundY + 12, 42, 9, 0.9, 0.8);
+      sprites.drawLavaProp(ctx, 'spire', 106 - camX, islandGroundY + 14, 152);
+      drawSoftShadow(204 - camX, islandGroundY + 12, 28, 7, 0.9, 0.7);
+      sprites.drawLavaProp(ctx, 'vent', 204 - camX, islandGroundY + 14, 86);
+      drawSoftShadow(254 - camX, islandGroundY + 12, 22, 6, 0.9, 0.7);
+      sprites.drawLavaProp(ctx, 'brazier', 254 - camX, islandGroundY + 14, 108);
+
+      drawSoftShadow(460 - camX, islandGroundY + 12, 22, 6, 0.9, 0.7);
+      sprites.drawLavaProp(ctx, 'brazier', 460 - camX, islandGroundY + 14, 108);
+      drawSoftShadow(528 - camX, islandGroundY + 12, 28, 7, 0.9, 0.7);
+      sprites.drawLavaProp(ctx, 'vent', 528 - camX, islandGroundY + 14, 84, true);
+      drawSoftShadow(602 - camX, islandGroundY + 12, 36, 8, 0.9, 0.8);
+      sprites.drawLavaProp(ctx, 'spire', 602 - camX, islandGroundY + 14, 134, true);
+
+      // GRAND 3-SEAL MAGMA MONOLITH ALTAR (Tier 7 Joran Magma Purba!)
+      const monoScreenX = Math.round(WORLD.altarX - camX);
+      const monoFootY = islandGroundY + 18;
+      const nearMono = isAtMonolith();
+      const lm = store.state.lavaMonolith || {};
+      const brokenCount = (lm.seal1 ? 1 : 0) + (lm.seal2 ? 1 : 0) + (lm.seal3 ? 1 : 0);
+      const ownsLava = store.state.ownedRodIds.includes(LAVA_MONOLITH_SEALS.rodId);
+      worldHotspots.altar = { x: monoScreenX - 96, y: monoFootY - 196, w: 192, h: 198 };
+
+      // Blazing magma aura behind the Monolith (grows brighter with each seal broken!)
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const monoPulse = 0.82 + 0.18 * Math.sin(time * 3.8);
+      drawRadialGlow(
+        monoScreenX,
+        monoFootY - 96,
+        Math.round((96 + brokenCount * 14) * monoPulse),
+        'rgba(249, 115, 22, 0.42)',
+        'rgba(220, 38, 38, 0.18)'
+      );
+      ctx.restore();
+
+      drawSoftShadow(monoScreenX, monoFootY - 4, 84, 14, 1.0, 0.9);
+      sprites.drawLavaStructure(ctx, 'monolith', monoScreenX, monoFootY, 212);
+
+      // Trapped/Levitating Tier-7 Joran Magma Purba inside the Monolith arch!
+      const rodHoverY = monoFootY - 114 + Math.sin(time * 3.2) * 4.5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawRadialGlow(monoScreenX, rodHoverY, 42, 'rgba(253, 224, 71, 0.46)', 'rgba(239, 68, 68, 0.16)');
+      ctx.restore();
+      sprites.drawRodIcon(ctx, 'lava_magma', monoScreenX, rodHoverY, 66);
+
+      if (monoScreenX > -120 && monoScreenX < width + 120) {
+        const tagW = 160;
+        const tagY = monoFootY - 216;
+        drawPixelBox(monoScreenX - tagW / 2, tagY, tagW, 20, 'rgba(15, 23, 42, 0.92)', nearMono ? '#fde047' : '#f97316');
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = ownsLava ? '#4ade80' : nearMono ? '#fde047' : '#fb923c';
+        ctx.fillText(ownsLava ? '🔥 MONOLITH (TERBUKA)' : `🔥 MONOLITH SEGEL (${brokenCount}/3)`, monoScreenX, tagY + 10);
+      }
+    } else if (isGoa) {
       // === GOA KRISTAL KOSMIK: NO SHOPS, NO NPCs — ONLY CRYSTAL PROPS & ANCIENT RUNE ALTAR! ===
       drawSoftShadow(106 - camX, islandGroundY + 12, 42, 9, 0.9, 0.8);
       sprites.drawGoaProp(ctx, 'crystal', 106 - camX, islandGroundY + 14, 152);
@@ -2403,15 +2517,15 @@ export function createGameEngine(platform) {
       }
     }
 
-    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier | Sakura Red Bridge | Goa Crystal Stone Bridge!)
+    // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier | Sakura Red Bridge | Goa Crystal Bridge | Goa Lava Obsidian Bridge!)
     const pierDrawX = WORLD.pierStartX - camX;
     const pierDrawW = WORLD.pierEndX - WORLD.pierStartX + 12;
-    const pierDrawH = isGoa ? 198 : isSakura ? 190 : 168;
-    const pierTopY = isGoa ? (pierY - 66) : isSakura ? (pierY - 66) : (pierY - 94);
-    const fullWidthBridge = isSakura || isGoa;
+    const pierDrawH = isLava ? 218 : isGoa ? 198 : isSakura ? 190 : 168;
+    const pierTopY = isLava ? (pierY - 68) : isGoa ? (pierY - 66) : isSakura ? (pierY - 66) : (pierY - 94);
+    const fullWidthBridge = isSakura || isGoa || isLava;
     const shadeW = fullWidthBridge ? Math.max(pierDrawW, width - pierDrawX + 40) : Math.round(pierDrawW - 8);
 
-    // Deep realistic cast shadow directly beneath the pier/bridge on the water
+    // Deep realistic cast shadow directly beneath the pier/bridge on the water/lava
     const pierShade = ctx.createLinearGradient(0, pierY + 18, 0, pierY + 92);
     pierShade.addColorStop(0, 'rgba(4, 15, 34, 0.48)');
     pierShade.addColorStop(0.55, 'rgba(4, 15, 34, 0.22)');
@@ -2433,8 +2547,27 @@ export function createGameEngine(platform) {
       drawPixelBox(pierDrawX, pierY, fullWidthBridge ? Math.max(pierDrawW, width - pierDrawX + 40) : pierDrawW, 30, '#92400e', '#451a03', '#b45309');
     }
 
-    // TRAVEL HUB: Glowing Ancient Crystal Portal inside Goa Kristal vs Wooden Rowboat on Outdoor Islands!
-    if (isGoa) {
+    // TRAVEL HUB: Magma Portal in Goa Lava | Crystal Portal in Goa Kristal | Wooden Rowboat on Outdoor Islands!
+    if (isLava) {
+      const portalX = Math.round(WORLD.pierStartX + 74 - camX);
+      const portalFootY = pierY + 12;
+      worldHotspots.boat = { x: portalX - 66, y: portalFootY - 152, w: 132, h: 158 };
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pPulse = 0.85 + 0.15 * Math.sin(time * 4.5);
+      drawRadialGlow(portalX, portalFootY - 76, Math.round(90 * pPulse), 'rgba(249, 115, 22, 0.46)', 'rgba(220, 38, 38, 0.22)');
+      ctx.restore();
+      drawSoftShadow(portalX, portalFootY, 58, 10, 1.0, 0.8);
+      sprites.drawLavaStructure(ctx, 'portal', portalX, portalFootY, 158);
+      if (portalX > -80 && portalX < width + 80) {
+        drawPixelBox(portalX - 58, portalFootY - 166, 116, 18, 'rgba(15, 23, 42, 0.92)', '#f97316');
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fed7aa';
+        ctx.fillText('🌀 PORTAL MAGMA', portalX, portalFootY - 157);
+      }
+    } else if (isGoa) {
       const portalX = Math.round(WORLD.pierStartX + 74 - camX);
       const portalFootY = pierY + 12;
       worldHotspots.boat = { x: portalX - 66, y: portalFootY - 152, w: 132, h: 158 };
@@ -2478,7 +2611,22 @@ export function createGameEngine(platform) {
     }
 
     // Deck Props & Ambient Particles per Area!
-    if (isGoa) {
+    if (isLava) {
+      drawSoftShadow(WORLD.pierEndX - 38 - camX, pierY + 12, 20, 5, 0.9, 0.7);
+      sprites.drawLavaProp(ctx, 'brazier', WORLD.pierEndX - 38 - camX, pierY + 14, 96);
+      // Rising glowing orange-gold volcanic fire embers inside Goa Lava!
+      for (const ff of rawaFireflies) {
+        const fx = Math.round(ff.x + Math.sin(time * 1.4 + ff.phase) * 20 - camX);
+        if (fx < -10 || fx > width + 10) continue;
+        const fy = Math.round(((ff.yBase * height - time * 18) % (height * 0.78) + height * 0.78) % (height * 0.78));
+        const alpha = 0.45 + 0.50 * Math.abs(Math.sin(time * 4.0 + ff.phase));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = ff.phase % 2 > 1 ? '#fde047' : '#fb923c';
+        ctx.fillRect(fx, fy, 3, 3);
+        ctx.restore();
+      }
+    } else if (isGoa) {
       drawSoftShadow(WORLD.pierEndX - 38 - camX, pierY + 12, 20, 5, 0.9, 0.7);
       sprites.drawGoaProp(ctx, 'lantern', WORLD.pierEndX - 38 - camX, pierY + 14, 92);
       // Drifting glowing bioluminescent cyan & violet crystal dust motes inside Goa Kristal!
@@ -3590,6 +3738,126 @@ export function createGameEngine(platform) {
           }
         }
         ctx.restore();
+      } else if (fx.type === 'lava_magma') {
+        // TIER-7 JORAN MAGMA PURBA VFX:
+        // Cracked Volcanic Caldera Rune Ring + 3 Diagonal Fire Meteors + Spherical Magma Eruption Nova!
+        const grow = Math.min(1, p * 4.5);
+        const meteorT = clamp(p / 0.28, 0, 1);
+        const blastT = clamp((p - 0.10) / 0.65, 0, 1);
+        const blastEase = 1 - Math.pow(1 - blastT, 3);
+        const blastFade = clamp((1 - p) / 0.60, 0, 1);
+        const calderaR = 94 * grow;
+        const spin = time * 3.4 + p * 3.8;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 1. Glowing Cracked Volcanic Caldera Rune Circle beneath the bobber
+        ctx.save();
+        ctx.translate(sx, fx.waterY);
+        ctx.scale(1, 0.38);
+        ctx.rotate(spin);
+        ctx.strokeStyle = `rgba(249, 115, 22, ${(0.98 * fade).toFixed(2)})`;
+        ctx.lineWidth = 4.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, calderaR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(0.94 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, calderaR * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 8 Volcanic Caldera Cracks radiating outward
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI * 2) / 8;
+          ctx.strokeStyle = k % 2 === 0
+            ? `rgba(254, 240, 138, ${(0.94 * fade).toFixed(2)})`
+            : `rgba(239, 68, 68, ${(0.90 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * calderaR * 0.36, Math.sin(a) * calderaR * 0.36);
+          ctx.lineTo(Math.cos(a + 0.14) * calderaR * 0.68, Math.sin(a + 0.14) * calderaR * 0.68);
+          ctx.lineTo(Math.cos(a) * calderaR * 1.04, Math.sin(a) * calderaR * 1.04);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 2. Three Blazing Magma Meteors streaking diagonally down into the bobber!
+        if (meteorT < 1) {
+          const meteors = [
+            { ox: sx - 135, oy: fx.waterY - 190 },
+            { ox: sx + 125, oy: fx.waterY - 180 },
+            { ox: sx - 25,  oy: fx.waterY - 210 },
+          ];
+          const mAlpha = 1 - meteorT * 0.4;
+          for (const m of meteors) {
+            const mx2 = lerp(m.ox, sx, meteorT);
+            const my2 = lerp(m.oy, fx.waterY, meteorT);
+            const tailT = Math.max(0, meteorT - 0.38);
+            const mx1 = lerp(m.ox, sx, tailT);
+            const my1 = lerp(m.oy, fx.waterY, tailT);
+
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = `rgba(220, 38, 38, ${(0.65 * mAlpha).toFixed(2)})`;
+            ctx.lineWidth = 18;
+            ctx.beginPath();
+            ctx.moveTo(mx1, my1);
+            ctx.lineTo(mx2, my2);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(253, 224, 71, ${(0.95 * mAlpha).toFixed(2)})`;
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(mx1, my1);
+            ctx.lineTo(mx2, my2);
+            ctx.stroke();
+
+            drawRadialGlow(mx2, my2, 22, 'rgba(255, 255, 255, 0.96)', 'rgba(249, 115, 22, 0.65)');
+          }
+        }
+
+        // 3. Spherical Molten Caldera Eruption Explosion!
+        if (blastT > 0) {
+          const cy = fx.waterY - 8;
+          const blastR = 26 + blastEase * 128;
+          const dome = ctx.createRadialGradient(sx, cy, 4, sx, cy, blastR);
+          dome.addColorStop(0, `rgba(255, 255, 255, ${(0.96 * blastFade).toFixed(2)})`);
+          dome.addColorStop(0.25, `rgba(254, 240, 138, ${(0.88 * blastFade).toFixed(2)})`);
+          dome.addColorStop(0.54, `rgba(249, 115, 22, ${(0.70 * blastFade).toFixed(2)})`);
+          dome.addColorStop(0.82, `rgba(220, 38, 38, ${(0.42 * blastFade).toFixed(2)})`);
+          dome.addColorStop(1, 'rgba(153, 27, 27, 0)');
+          ctx.fillStyle = dome;
+          ctx.beginPath();
+          ctx.arc(sx, cy, blastR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 3 Volcanic Magma Shockwave Rings + Fiery Flare Spikes
+          ctx.strokeStyle = `rgba(254, 240, 138, ${(0.96 * blastFade).toFixed(2)})`;
+          ctx.lineWidth = 4.6;
+          ctx.beginPath();
+          ctx.arc(sx, cy, blastR * 1.02, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(239, 68, 68, ${(0.90 * blastFade).toFixed(2)})`;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(sx, cy, blastR * 0.74, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Tilted molten magma ring
+          ctx.save();
+          ctx.translate(sx, cy);
+          ctx.rotate(0.24 - p * 0.45);
+          ctx.strokeStyle = `rgba(251, 146, 60, ${(0.92 * blastFade).toFixed(2)})`;
+          ctx.lineWidth = 3.6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, blastR * 1.22, blastR * 0.36, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
       } else if (fx.type === 'crystal_zap') {
         // Pelampung Kristal Skill: Diagonal Cyan-Violet Lightning Strike into the bobber!
         const boltAlpha = p < 0.72 ? clamp(1 - p / 0.72, 0, 1) : 0;
@@ -3968,13 +4236,15 @@ export function createGameEngine(platform) {
     ctx.fillRect(rightX + 10, topY + 10, 7, 7);
     ctx.fillStyle = '#e2e8f0';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
-    const zoneLabel = isAtAltar()
-      ? 'Altar Rune'
-      : isAtRodShop()
-        ? 'Toko Joran'
-        : isAtFishShop()
-          ? 'Pasar Ikan'
-          : `${curIsland.shortName} (${netStatus.onlineCount})`;
+    const zoneLabel = isAtMonolith()
+      ? 'Monolith Magma'
+      : isAtAltar()
+        ? 'Altar Rune'
+        : isAtRodShop()
+          ? 'Toko Joran'
+          : isAtFishShop()
+            ? 'Pasar Ikan'
+            : `${curIsland.shortName} (${netStatus.onlineCount})`;
     ctx.fillText(zoneLabel, rightX + 22, topY + 14);
 
     ctx.fillStyle = rod.tipColor;
@@ -4226,7 +4496,13 @@ export function createGameEngine(platform) {
       ctx.font = `bold 12px ${FONT_FAMILY}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(fishing.lineSnapWarning ? '⚠ RISIKO TALI PUTUS (<TIER 6)!' : rarity.tensionText, barX + shakeX, barY - 22);
+      ctx.fillText(
+        fishing.lineSnapWarning
+          ? (fishing.lineSnapIsBurn ? '🔥 RAWAN TERBAKAR (<TIER 7)!' : '⚠ RISIKO TALI PUTUS (<TIER 6)!')
+          : rarity.tensionText,
+        barX + shakeX,
+        barY - 22
+      );
 
       const pct = Math.round(clamp(fishing.progress, 0, 1) * 100);
       ctx.textAlign = 'right';
@@ -4370,8 +4646,25 @@ export function createGameEngine(platform) {
     }
 
     if (fishing.phase === 'idle') {
-      const inGoa = store.getCurrentIsland().id === 'goa';
-      if (isAtAltar()) {
+      const curIsl = store.getCurrentIsland().id;
+      const inGoa = curIsl === 'goa';
+      const inLava = curIsl === 'lava';
+      if (isAtMonolith()) {
+        const ownsLava = store.state.ownedRodIds.includes(LAVA_MONOLITH_SEALS.rodId);
+        const lm = store.state.lavaMonolith || {};
+        const broken = (lm.seal1 ? 1 : 0) + (lm.seal2 ? 1 : 0) + (lm.seal3 ? 1 : 0);
+        drawPixelButton('open_monolith_btn', centerX, btnY, mainW, btnH, '🔥 MONOLITH MAGMA', {
+          fill: '#c2410c',
+          highlight: '#fb923c',
+          fontSize: 14,
+          subLabel: ownsLava ? 'Joran Tier 7 Terbuka!' : `Buka 3 Segel (${broken}/3) • Tier 7`,
+          onClick: () => {
+            platform.sfx.playClick();
+            activeModal = 'monolith';
+            modalScroll = 0;
+          },
+        });
+      } else if (isAtAltar()) {
         const ownsCosmic = store.state.ownedRodIds.includes(COSMIC_CRAFT_RECIPE.rodId);
         drawPixelButton('open_altar_btn', centerX, btnY, mainW, btnH, '✦ ALTAR RUNE', {
           fill: '#7c3aed',
@@ -4423,12 +4716,12 @@ export function createGameEngine(platform) {
             fill: '#16a34a',
             highlight: '#4ade80',
             fontSize: 16,
-            subLabel: inGoa ? 'Tahan ◀ ke Altar Rune' : 'Tahan ◀ untuk ke pulau',
+            subLabel: inLava ? 'Tahan ◀ ke Monolith' : inGoa ? 'Tahan ◀ ke Altar Rune' : 'Tahan ◀ untuk ke pulau',
             onClick: startCast,
           });
         }
       } else {
-        drawPixelButton('go_pier_btn', centerX, btnY, mainW, btnH, inGoa ? 'KE JEMBATAN ▶' : 'KE DERMAGA ▶', {
+        drawPixelButton('go_pier_btn', centerX, btnY, mainW, btnH, (inGoa || inLava) ? 'KE JEMBATAN ▶' : 'KE DERMAGA ▶', {
           fill: '#0284c7',
           highlight: '#38bdf8',
           fontSize: 14,
@@ -4740,10 +5033,10 @@ export function createGameEngine(platform) {
           addFloatText(width / 2, height * 0.35, `TERJUAL ${res.count} (+${formatNum(res.totalCoins)} K)${keptNote}`, '#fde047');
         },
       });
-    } else if (curIslId === 'goa') {
+    } else if (curIslId === 'goa' || curIslId === 'lava') {
       drawPixelButton('goa_portal_sell', mx + mw - 150, contentY + 10, 130, 34, '🌀 PORTAL PULAU', {
-        fill: '#7c3aed',
-        highlight: '#c084fc',
+        fill: curIslId === 'lava' ? '#c2410c' : '#7c3aed',
+        highlight: curIslId === 'lava' ? '#fb923c' : '#c084fc',
         fontSize: 10,
         onClick: () => {
           platform.sfx.playClick();
@@ -4765,22 +5058,30 @@ export function createGameEngine(platform) {
       });
     }
 
-    // Craft Material Inventory Strip (Kristal Emas & Rune Biru — cannot be sold!)
+    // Craft Material Inventory Strip (Kristal Emas, Rune Biru, Inti Magma — cannot be sold!)
     const matY = contentY + 60;
     drawPixelBox(mx + 12, matY, mw - 24, 30, '#0f172a', '#6366f1');
     const goldSp = store.getSpeciesById('kristal_emas');
     const runeSp = store.getSpeciesById('rune_biru');
-    sprites.drawFish(ctx, goldSp, mx + 28, matY + 15, 24, 20);
+    const magmaSp = store.getSpeciesById('inti_magma');
+    const col3W = Math.floor((mw - 28) / 3);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fde047';
-    ctx.font = `bold 10px ${FONT_FAMILY}`;
-    ctx.fillText(`Kristal Emas: ${store.state.goldCrystals || 0}`, mx + 42, matY + 15);
+    ctx.font = `bold 9px ${FONT_FAMILY}`;
 
-    const midX = mx + Math.round(mw * 0.56);
-    sprites.drawFish(ctx, runeSp, midX + 8, matY + 15, 22, 20);
+    sprites.drawFish(ctx, goldSp, mx + 26, matY + 15, 22, 18);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`Kristal: ${store.state.goldCrystals || 0}`, mx + 39, matY + 15);
+
+    const x2 = mx + 14 + col3W;
+    sprites.drawFish(ctx, runeSp, x2 + 10, matY + 15, 20, 18);
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText(`Rune Biru: ${store.state.blueRunes || 0}`, midX + 22, matY + 15);
+    ctx.fillText(`Rune: ${store.state.blueRunes || 0}`, x2 + 22, matY + 15);
+
+    const x3 = mx + 14 + col3W * 2;
+    sprites.drawFish(ctx, magmaSp, x3 + 10, matY + 15, 20, 18);
+    ctx.fillStyle = '#fb923c';
+    ctx.fillText(`Magma: ${store.state.magmaCores || 0}`, x3 + 22, matY + 15);
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = `9px ${FONT_FAMILY}`;
@@ -4961,28 +5262,42 @@ export function createGameEngine(platform) {
     if (shopTab === 'rods') {
       if (!atShop) {
         const inGoaShop = curIslId === 'goa';
-        drawPixelBox(mx + 12, listTop, mw - 24, 38, '#1e293b', inGoaShop ? '#a855f7' : '#fb923c');
+        const inLavaShop = curIslId === 'lava';
+        drawPixelBox(mx + 12, listTop, mw - 24, 38, '#1e293b', inLavaShop ? '#f97316' : inGoaShop ? '#a855f7' : '#fb923c');
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = inGoaShop ? '#e9d5ff' : '#fed7aa';
+        ctx.fillStyle = inLavaShop ? '#fed7aa' : inGoaShop ? '#e9d5ff' : '#fed7aa';
         ctx.font = `bold 10px ${FONT_FAMILY}`;
         ctx.fillText(
-          inGoaShop ? 'Di Goa tidak ada toko! Craft Tier 6 di Altar!' : 'Jalan ke Toko Joran untuk membeli!',
+          inLavaShop
+            ? 'Di Goa Lava tidak ada toko! Buka Monolith!'
+            : inGoaShop
+              ? 'Di Goa tidak ada toko! Craft Tier 6 di Altar!'
+              : 'Jalan ke Toko Joran untuk membeli!',
           mx + 20,
           listTop + 19
         );
 
-        drawPixelButton('walk_to_rod_shop', mx + mw - 114, listTop + 5, 94, 28, inGoaShop ? 'KE ALTAR ◀' : 'KE TOKO ◀', {
-          fill: inGoaShop ? '#7c3aed' : '#ea580c',
-          highlight: inGoaShop ? '#c084fc' : '#fb923c',
-          fontSize: 10,
-          onClick: () => {
-            platform.sfx.playClick();
-            activeModal = null;
-            if (inGoaShop) walkTo(WORLD.altarX, 'altar');
-            else walkTo(WORLD.rodShopX, 'shop');
-          },
-        });
+        drawPixelButton(
+          'walk_to_rod_shop',
+          mx + mw - 114,
+          listTop + 5,
+          94,
+          28,
+          inLavaShop ? 'KE MONOLITH ◀' : inGoaShop ? 'KE ALTAR ◀' : 'KE TOKO ◀',
+          {
+            fill: inLavaShop ? '#c2410c' : inGoaShop ? '#7c3aed' : '#ea580c',
+            highlight: inLavaShop ? '#fb923c' : inGoaShop ? '#c084fc' : '#fb923c',
+            fontSize: 9,
+            onClick: () => {
+              platform.sfx.playClick();
+              activeModal = null;
+              if (inLavaShop) walkTo(WORLD.altarX, 'monolith');
+              else if (inGoaShop) walkTo(WORLD.altarX, 'altar');
+              else walkTo(WORLD.rodShopX, 'shop');
+            },
+          }
+        );
         listTop += 46;
         listH -= 46;
       }
@@ -5033,9 +5348,10 @@ export function createGameEngine(platform) {
 
         const btnY = ry + 22;
         if (btnY >= listTop - 6 && btnY + 36 <= listTop + listH + 6) {
-          let label = rod.craftOnly ? 'ALTAR GOA' : `${formatNum(rod.price)} K`;
-          let fill = rod.craftOnly ? '#7c3aed' : (canAfford && atShop ? '#16a34a' : '#475569');
-          let highlight = rod.craftOnly ? '#c084fc' : (canAfford && atShop ? '#4ade80' : '#64748b');
+          const isLavaRod = rod.id === 'lava_magma';
+          let label = rod.craftOnly ? (isLavaRod ? 'MONOLITH' : 'ALTAR GOA') : `${formatNum(rod.price)} K`;
+          let fill = rod.craftOnly ? (isLavaRod ? '#c2410c' : '#7c3aed') : (canAfford && atShop ? '#16a34a' : '#475569');
+          let highlight = rod.craftOnly ? (isLavaRod ? '#fb923c' : '#c084fc') : (canAfford && atShop ? '#4ade80' : '#64748b');
           if (equipped) { label = 'DIPAKAI'; fill = '#0284c7'; highlight = '#38bdf8'; }
           else if (owned) { label = 'PAKAI'; fill = '#2563eb'; highlight = '#60a5fa'; }
           else if (!rod.craftOnly && !atShop) { fill = '#9a3412'; highlight = '#ea580c'; }
@@ -5045,7 +5361,16 @@ export function createGameEngine(platform) {
             onClick: () => {
               if (!owned && rod.craftOnly) {
                 platform.sfx.playClick();
-                if (curIslId === 'goa') {
+                if (isLavaRod) {
+                  if (curIslId === 'lava') {
+                    activeModal = 'monolith';
+                    modalScroll = 0;
+                  } else {
+                    shopTab = 'event';
+                    modalScroll = 0;
+                    addFloatText(width / 2, height * 0.25, 'Buka 3 Segel di Monolith Goa Lava!', '#fb923c');
+                  }
+                } else if (curIslId === 'goa') {
                   activeModal = 'altar';
                   modalScroll = 0;
                 } else {
@@ -5495,13 +5820,15 @@ export function createGameEngine(platform) {
 
   function drawCollectionModal(width, height) {
     const prog = store.getCollectionProgress();
-    const tabAccentCol = collectionTab === 'goa'
-      ? '#a855f7'
-      : collectionTab === 'sakura'
-        ? '#f472b6'
-        : collectionTab === 'rawa'
-          ? '#2dd4bf'
-          : '#38bdf8';
+    const tabAccentCol = collectionTab === 'lava'
+      ? '#f97316'
+      : collectionTab === 'goa'
+        ? '#a855f7'
+        : collectionTab === 'sakura'
+          ? '#f472b6'
+          : collectionTab === 'rawa'
+            ? '#2dd4bf'
+            : '#38bdf8';
     const { mx, my, mw, mh, contentY, contentH } = drawModalShell(
       width,
       height,
@@ -5509,27 +5836,30 @@ export function createGameEngine(platform) {
       tabAccentCol
     );
 
-    // 4 Separate Fish Indexes per Area (Goa includes Kristal Emas & Rune Biru crafting materials!)
+    // 5 Separate Fish Indexes per Area (Goa includes Kristal Emas & Rune Biru; Lava includes Inti Magma!)
     const chibiSpecies = FISH_SPECIES.filter((sp) => !sp.isMaterial && (!sp.island || sp.island === 'all' || sp.island === 'chibi'));
     const rawaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'rawa');
     const sakuraSpecies = FISH_SPECIES.filter((sp) => sp.island === 'sakura');
-    const goaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'goa' || sp.isMaterial);
+    const goaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'goa' || (sp.isMaterial && sp.island === 'all'));
+    const lavaSpecies = FISH_SPECIES.filter((sp) => sp.island === 'lava');
     const chibiDisc = chibiSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
     const rawaDisc = rawaSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
     const sakuraDisc = sakuraSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
     const goaDisc = goaSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
+    const lavaDisc = lavaSpecies.filter((sp) => Boolean(store.state.collection[sp.id])).length;
 
     const colTabs = [
-      { id: 'chibi',  lbl: `CHIBI`,  cnt: `${chibiDisc}/${chibiSpecies.length}`,  col: '#2563eb', hi: '#60a5fa' },
-      { id: 'rawa',   lbl: `RAWA`,   cnt: `${rawaDisc}/${rawaSpecies.length}`,    col: '#0d9488', hi: '#2dd4bf' },
-      { id: 'sakura', lbl: `SAKURA`, cnt: `${sakuraDisc}/${sakuraSpecies.length}`, col: '#db2777', hi: '#f472b6' },
-      { id: 'goa',    lbl: `GOA`,    cnt: `${goaDisc}/${goaSpecies.length}`,       col: '#7c3aed', hi: '#c084fc' },
+      { id: 'chibi',  lbl: 'CHIBI',  col: '#2563eb', hi: '#60a5fa' },
+      { id: 'rawa',   lbl: 'RAWA',   col: '#0d9488', hi: '#2dd4bf' },
+      { id: 'sakura', lbl: 'SAKURA', col: '#db2777', hi: '#f472b6' },
+      { id: 'goa',    lbl: 'GOA',    col: '#7c3aed', hi: '#c084fc' },
+      { id: 'lava',   lbl: 'LAVA',   col: '#c2410c', hi: '#fb923c' },
     ];
-    const tabGap = 5;
+    const tabGap = 4;
     const tabW = Math.floor((mw - 24 - tabGap * (colTabs.length - 1)) / colTabs.length);
     colTabs.forEach((t, i) => {
       const tx = mx + 12 + i * (tabW + tabGap);
-      drawPixelButton(`col_tab_${t.id}`, tx, contentY, tabW, 30, `${t.lbl} ${t.cnt}`, {
+      drawPixelButton(`col_tab_${t.id}`, tx, contentY, tabW, 30, t.lbl, {
         fill: collectionTab === t.id ? t.col : '#1e293b',
         highlight: collectionTab === t.id ? t.hi : '#334155',
         fontSize: 8,
@@ -5541,43 +5871,51 @@ export function createGameEngine(platform) {
       });
     });
 
-    const activeList = collectionTab === 'goa'
-      ? goaSpecies
-      : collectionTab === 'sakura'
-        ? sakuraSpecies
-        : collectionTab === 'rawa'
-          ? rawaSpecies
-          : chibiSpecies;
-    const activeDisc = collectionTab === 'goa'
-      ? goaDisc
-      : collectionTab === 'sakura'
-        ? sakuraDisc
-        : collectionTab === 'rawa'
-          ? rawaDisc
-          : chibiDisc;
+    const activeList = collectionTab === 'lava'
+      ? lavaSpecies
+      : collectionTab === 'goa'
+        ? goaSpecies
+        : collectionTab === 'sakura'
+          ? sakuraSpecies
+          : collectionTab === 'rawa'
+            ? rawaSpecies
+            : chibiSpecies;
+    const activeDisc = collectionTab === 'lava'
+      ? lavaDisc
+      : collectionTab === 'goa'
+        ? goaDisc
+        : collectionTab === 'sakura'
+          ? sakuraDisc
+          : collectionTab === 'rawa'
+            ? rawaDisc
+            : chibiDisc;
     const pbY = contentY + 38;
     const pbW = mw - 24;
     drawPixelBox(mx + 12, pbY, pbW, 18, '#1e293b', '#334155');
-    ctx.fillStyle = collectionTab === 'goa'
-      ? '#9333ea'
-      : collectionTab === 'sakura'
-        ? '#ec4899'
-        : collectionTab === 'rawa'
-          ? '#14b8a6'
-          : '#2563eb';
+    ctx.fillStyle = collectionTab === 'lava'
+      ? '#ea580c'
+      : collectionTab === 'goa'
+        ? '#9333ea'
+        : collectionTab === 'sakura'
+          ? '#ec4899'
+          : collectionTab === 'rawa'
+            ? '#14b8a6'
+            : '#2563eb';
     ctx.fillRect(mx + 12, pbY, Math.round(pbW * (activeDisc / Math.max(1, activeList.length))), 18);
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      collectionTab === 'goa'
-        ? `Goa Kristal & Bahan Craft: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught}`
-        : collectionTab === 'sakura'
-          ? `Eksklusif Kuil Sakura: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
-          : collectionTab === 'rawa'
-            ? `Eksklusif Pulau Rawa: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
-            : `Pulau Chibi: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`,
+      collectionTab === 'lava'
+        ? `Goa Lava & Inti Magma: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught}`
+        : collectionTab === 'goa'
+          ? `Goa Kristal & Bahan Craft: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught}`
+          : collectionTab === 'sakura'
+            ? `Eksklusif Kuil Sakura: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
+            : collectionTab === 'rawa'
+              ? `Eksklusif Pulau Rawa: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`
+              : `Pulau Chibi: ${activeDisc}/${activeList.length} • Total: ${store.state.totalCaught} Ekor`,
       mx + mw / 2,
       pbY + 9
     );
@@ -5631,19 +5969,21 @@ export function createGameEngine(platform) {
           : `??? (Tier ${sp.minTier})`;
       ctx.fillText(shortName, cx + cardW / 2, cy + 79);
 
-      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.isMaterial ? '#fde047' : sp.island === 'goa' ? '#c084fc' : sp.island === 'sakura' ? '#f472b6' : sp.island === 'rawa' ? '#2dd4bf' : '#334155');
+      ctx.fillStyle = unlocked ? '#94a3b8' : (sp.isMaterial ? '#fde047' : sp.island === 'lava' ? '#fb923c' : sp.island === 'goa' ? '#c084fc' : sp.island === 'sakura' ? '#f472b6' : sp.island === 'rawa' ? '#2dd4bf' : '#334155');
       ctx.font = `9px ${FONT_FAMILY}`;
       const subTxt = unlocked
-        ? (sp.isMaterial ? `${record.count}x • Bahan Craft` : `${record.count}x • ${record.maxKg}kg`)
+        ? (sp.isMaterial ? `${record.count}x • Bahan` : `${record.count}x • ${record.maxKg}kg`)
         : sp.isMaterial
-          ? (sp.island === 'all' ? 'Semua Pulau' : 'Khusus Goa')
-          : sp.island === 'goa'
-            ? 'Eksklusif Goa'
-            : sp.island === 'sakura'
-              ? 'Eksklusif Sakura'
-              : sp.island === 'rawa'
-                ? 'Eksklusif Rawa'
-                : 'Belum dapat';
+          ? (sp.island === 'all' ? 'Semua Pulau' : sp.island === 'lava' ? 'Khusus Lava' : 'Khusus Goa')
+          : sp.island === 'lava'
+            ? 'Eksklusif Lava'
+            : sp.island === 'goa'
+              ? 'Eksklusif Goa'
+              : sp.island === 'sakura'
+                ? 'Eksklusif Sakura'
+                : sp.island === 'rawa'
+                  ? 'Eksklusif Rawa'
+                  : 'Belum dapat';
       ctx.fillText(subTxt, cx + cardW / 2, cy + 95);
     });
 
@@ -5698,8 +6038,11 @@ export function createGameEngine(platform) {
 
     const { mx, my, mw, mh, contentY } = drawModalShell(width, height, 'INFO PEMANCING', skin.accent || '#38bdf8');
 
-    // Hero Showcase Banner (animated character sprite + pet + rod!)
-    const heroH = 128;
+    // Hero Showcase Banner (animated character sprite + pet + rod + non-overlapping badges!)
+    const hasT7 = p.rodId === 'lava_magma' || p.rod === 'Joran Magma Purba';
+    const hasT6 = p.rodId === 'crystal_cosmic' || p.rod === 'Joran Kristal Kosmik';
+    const hasPrestigeBadge = hasT7 || hasT6;
+    const heroH = hasPrestigeBadge && isFriended ? 142 : 128;
     drawPixelBox(mx + 14, contentY, mw - 28, heroH, '#1e293b', skin.accent || '#38bdf8');
     const previewFrame = (time % 3.2) > 2.85 ? PLAYER_FRAMES.IDLE_2 : PLAYER_FRAMES.IDLE_1;
     const charX = mx + 68;
@@ -5715,35 +6058,42 @@ export function createGameEngine(platform) {
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 15px ${FONT_FAMILY}`;
     const dispName = p.name.length > 14 ? p.name.slice(0, 13) + '…' : p.name;
-    ctx.fillText(dispName, mx + 122, contentY + 26);
+    ctx.fillText(dispName, mx + 122, contentY + 24);
 
     // Online / Offline pill
     ctx.fillStyle = p.online ? '#4ade80' : '#94a3b8';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
     const locTxt = p.online ? `● ONLINE${isl ? ' • ' + isl.shortName : ''}` : '● OFFLINE';
-    ctx.fillText(locTxt, mx + 122, contentY + 48);
+    ctx.fillText(locTxt, mx + 122, contentY + 44);
 
     ctx.fillStyle = skin.accent || '#7dd3fc';
     ctx.font = `bold 10px ${FONT_FAMILY}`;
-    ctx.fillText(`Skin: ${skin.name}`, mx + 122, contentY + 70);
+    ctx.fillText(`Skin: ${skin.name}`, mx + 122, contentY + 64);
 
     ctx.fillStyle = '#fde047';
     ctx.font = `bold 12px ${FONT_FAMILY}`;
-    ctx.fillText(`★ ${formatNum(p.points)} Poin`, mx + 122, contentY + 94);
+    ctx.fillText(`★ ${formatNum(p.points)} Poin`, mx + 122, contentY + 86);
 
-    if (p.rodId === 'crystal_cosmic' || p.rod === 'Joran Kristal Kosmik') {
-      drawPixelBox(mx + 122, contentY + 106, mw - 146, 16, '#3b0764', '#c084fc');
-      ctx.fillStyle = '#e9d5ff';
-      ctx.font = `bold 8px ${FONT_FAMILY}`;
-      ctx.fillText('✦ PEMILIK KRISTAL KOSMIK (T6)', mx + 128, contentY + 114);
-    }
-
+    let badgeY = contentY + 100;
     if (isFriended) {
-      drawPixelBox(mx + 122, contentY + 105, 86, 16, '#14532d', '#4ade80');
+      drawPixelBox(mx + 122, badgeY, 86, 16, '#14532d', '#4ade80');
       ctx.fillStyle = '#86efac';
       ctx.font = `bold 9px ${FONT_FAMILY}`;
       ctx.textAlign = 'center';
-      ctx.fillText('★ TEMANMU', mx + 165, contentY + 113);
+      ctx.fillText('★ TEMANMU', mx + 165, badgeY + 8);
+      badgeY += 20;
+    }
+
+    if (hasPrestigeBadge) {
+      drawPixelBox(mx + 122, badgeY, mw - 146, 16, hasT7 ? '#450a0a' : '#3b0764', hasT7 ? '#fb923c' : '#c084fc');
+      ctx.textAlign = 'left';
+      ctx.fillStyle = hasT7 ? '#fed7aa' : '#e9d5ff';
+      ctx.font = `bold 8px ${FONT_FAMILY}`;
+      ctx.fillText(
+        hasT7 ? '🔥 PEMILIK MAGMA PURBA (T7)' : '✦ PEMILIK KRISTAL KOSMIK (T6)',
+        mx + 128,
+        badgeY + 8
+      );
     }
 
     // Detail Stats Card
@@ -7062,6 +7412,144 @@ export function createGameEngine(platform) {
     }
   }
 
+  function drawMonolithModal(width, height) {
+    const { mx, my, mw, mh, contentY, contentH } = drawModalShell(width, height, '🔥 MONOLITH 3 SEGEL MAGMA', '#f97316');
+    const lm = store.state.lavaMonolith || { seal1: false, seal2: false, seal3: false, lavaCatches: 0, lavaMythics: 0 };
+    const ownsLava = store.state.ownedRodIds.includes(LAVA_MONOLITH_SEALS.rodId);
+    const equippedLava = store.state.equippedRodId === LAVA_MONOLITH_SEALS.rodId;
+
+    // Hero Showcase Banner for Tier-7 Joran Magma Purba
+    const heroH = 120;
+    drawPixelBox(mx + 14, contentY, mw - 28, heroH, '#240b09', '#fb923c');
+    const cx = mx + mw / 2;
+    const cy = contentY + 46;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawRadialGlow(cx, cy, 54, 'rgba(249, 115, 22, 0.45)', 'rgba(220, 38, 38, 0.16)');
+    ctx.restore();
+    sprites.drawRodIcon(ctx, 'lava_magma', cx, cy + Math.sin(time * 3.4) * 3.5, 78);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fed7aa';
+    ctx.font = `bold 13px ${FONT_FAMILY}`;
+    ctx.fillText('Tier 7 • Joran Magma Purba', cx, contentY + 91);
+    ctx.fillStyle = '#fde047';
+    ctx.font = `bold 9px ${FONT_FAMILY}`;
+    ctx.fillText('Spesialis Lava (T7 Anti Terbakar) • Hoki 2.5x Semua Area!', cx, contentY + 108);
+
+    const s1Ready = !lm.seal1 && (lm.lavaCatches || 0) >= LAVA_MONOLITH_SEALS.seal1.lavaCatches && (store.state.goldCrystals || 0) >= LAVA_MONOLITH_SEALS.seal1.goldCrystals;
+    const s2Ready = lm.seal1 && !lm.seal2 && (lm.lavaMythics || 0) >= LAVA_MONOLITH_SEALS.seal2.lavaMythics && (store.state.magmaCores || 0) >= LAVA_MONOLITH_SEALS.seal2.magmaCores;
+    const s3Ready = lm.seal1 && lm.seal2 && !ownsLava && store.state.coins >= LAVA_MONOLITH_SEALS.seal3.coins;
+
+    const seals = [
+      {
+        num: 1,
+        title: LAVA_MONOLITH_SEALS.seal1.title,
+        line1: `Pancing Goa Lava: ${Math.min(lm.lavaCatches || 0, 50)} / ${LAVA_MONOLITH_SEALS.seal1.lavaCatches}`,
+        line2: `Setor ${LAVA_MONOLITH_SEALS.seal1.goldCrystals} Kristal Emas (Punyamu: ${store.state.goldCrystals || 0})`,
+        done: Boolean(lm.seal1),
+        locked: false,
+        ready: s1Ready,
+        btnText: 'BUKA 1',
+      },
+      {
+        num: 2,
+        title: LAVA_MONOLITH_SEALS.seal2.title,
+        line1: `Mitos Goa Lava: ${Math.min(lm.lavaMythics || 0, 3)} / ${LAVA_MONOLITH_SEALS.seal2.lavaMythics}`,
+        line2: `Setor ${LAVA_MONOLITH_SEALS.seal2.magmaCores} Inti Magma (Punyamu: ${store.state.magmaCores || 0})`,
+        done: Boolean(lm.seal2),
+        locked: !lm.seal1,
+        ready: s2Ready,
+        btnText: 'BUKA 2',
+      },
+      {
+        num: 3,
+        title: LAVA_MONOLITH_SEALS.seal3.title,
+        line1: `Setor ${formatNum(LAVA_MONOLITH_SEALS.seal3.coins)} Koin (Punyamu: ${formatNum(store.state.coins)})`,
+        line2: 'Melelehkan rantai terakhir & cabut Joran Tier 7!',
+        done: Boolean(lm.seal3 && ownsLava),
+        locked: !(lm.seal1 && lm.seal2),
+        ready: s3Ready,
+        btnText: 'CABUT!',
+      },
+    ];
+
+    const listTop = contentY + heroH + 10;
+    seals.forEach((s, idx) => {
+      const ry = listTop + idx * 78;
+      const borderCol = s.done ? '#4ade80' : s.ready ? '#fde047' : s.locked ? '#334155' : '#f97316';
+      drawPixelBox(mx + 14, ry, mw - 28, 70, s.done ? '#0f291e' : '#1e293b', borderCol);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = s.done ? '#4ade80' : s.locked ? '#64748b' : '#fed7aa';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText(s.done ? `✓ ${s.title}` : s.title, mx + 24, ry + 17);
+
+      ctx.fillStyle = s.done ? '#86efac' : '#cbd5e1';
+      ctx.font = `9px ${FONT_FAMILY}`;
+      ctx.fillText(s.line1, mx + 24, ry + 36);
+      ctx.fillStyle = s.done ? '#86efac' : '#fde047';
+      ctx.fillText(s.line2, mx + 24, ry + 52);
+
+      const lbl = s.done ? 'TERBUKA' : s.locked ? 'TERKUNCI' : s.btnText;
+      drawPixelButton(`lava_seal_${s.num}`, mx + mw - 92, ry + 18, 70, 34, lbl, {
+        fill: s.done ? '#15803d' : s.ready ? '#16a34a' : '#334155',
+        highlight: s.done ? '#4ade80' : s.ready ? '#4ade80' : '#475569',
+        fontSize: 9,
+        onClick: () => {
+          if (s.done) return;
+          const res = store.unlockLavaSeal(s.num);
+          if (res.ok) {
+            platform.sfx.playAltarCraft?.();
+            platform.vibrate('heavy');
+            if (res.seal === 3) {
+              net.notifyCosmeticsChanged();
+              activeModal = null;
+              player.happyTimer = 2.8;
+              spawnCelebration(player.x, height * 0.36, '#fb923c');
+              spawnRodSplashVFX(WORLD.altarX, height * 0.54, 'none', 'lava_magma');
+              addFloatText(width / 2, height * 0.28, '🔥 JORAN MAGMA PURBA (T7) TERBUKA!! 🔥', '#fde047');
+            } else {
+              spawnCelebration(WORLD.altarX, height * 0.44, '#f97316');
+              addFloatText(width / 2, height * 0.26, `🔥 SEGEL ${res.seal} MONOLITH TERBUKA!`, '#fde047');
+            }
+          } else {
+            platform.sfx.playFail();
+            const msg = res.reason === 'prevSeal'
+              ? 'Buka segel sebelumnya dulu!'
+              : res.reason === 'lavaCatches'
+                ? 'Pancing 50 ikan di Goa Lava dulu!'
+                : res.reason === 'goldCrystals'
+                  ? 'Butuh 15 Kristal Emas!'
+                  : res.reason === 'lavaMythics'
+                    ? 'Tangkap 3 ikan Mitos di Goa Lava dulu!'
+                    : res.reason === 'magmaCores'
+                      ? 'Butuh 3 Inti Magma dari Goa Lava!'
+                      : 'Butuh 100.000 Koin!';
+            addFloatText(width / 2, height * 0.26, msg, '#fb7185');
+          }
+        },
+      });
+    });
+
+    if (ownsLava) {
+      const eqY = listTop + 3 * 78 + 4;
+      drawPixelButton('monolith_equip_t7', mx + 18, eqY, mw - 36, 38, equippedLava ? '✓ SEDANG DIPAKAI (TIER 7)' : '🔥 PAKAI JORAN MAGMA PURBA', {
+        fill: equippedLava ? '#0284c7' : '#c2410c',
+        highlight: equippedLava ? '#38bdf8' : '#fb923c',
+        fontSize: 11,
+        onClick: () => {
+          store.buyOrEquipRod(LAVA_MONOLITH_SEALS.rodId);
+          net.notifyCosmeticsChanged();
+          platform.sfx.playCoin();
+          activeModal = null;
+          addFloatText(width / 2, height * 0.3, '🔥 MEMAKAI JORAN MAGMA PURBA!', '#fb923c');
+        },
+      });
+    }
+  }
+
   function render() {
     const { width, height, pixelRatio } = platform.getSize();
     buttons = [];
@@ -7085,6 +7573,8 @@ export function createGameEngine(platform) {
       drawInstallPromptModal(width, height);
     } else if (activeModal === 'altar') {
       drawAltarModal(width, height);
+    } else if (activeModal === 'monolith') {
+      drawMonolithModal(width, height);
     } else if (activeModal === 'missions') {
       drawMissionsModal(width, height);
     } else if (activeModal === 'profile') {
@@ -7205,7 +7695,15 @@ export function createGameEngine(platform) {
 
       if (hitRect(x, y, worldHotspots.altar)) {
         platform.sfx.playClick();
-        if (isAtAltar()) {
+        const isLavaCur = store.getCurrentIsland().id === 'lava';
+        if (isLavaCur) {
+          if (isAtMonolith()) {
+            activeModal = 'monolith';
+            modalScroll = 0;
+          } else {
+            walkTo(WORLD.altarX, 'monolith');
+          }
+        } else if (isAtAltar()) {
           activeModal = 'altar';
           modalScroll = 0;
         } else {

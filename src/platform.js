@@ -183,6 +183,21 @@ class RetroSfx {
           this.playTone(n * 1.5, 0.16, 'triangle', 0.03);
         }, 145 + i * 58);
       });
+    } else if (type === 'lava_magma') {
+      // Tier-7 Joran Magma Purba: volcanic meteor whoosh + massive caldera eruption boom + crackling embers!
+      this.playNoiseBurst(0.24, { filterType: 'bandpass', freqStart: 1600, freqEnd: 380, volume: 0.16, q: 1.4 });
+      this.playTone(340, 0.22, 'sawtooth', 0.10, 88);
+      setTimeout(() => {
+        this.playNoiseBurst(0.85, { filterType: 'lowpass', freqStart: 920, freqEnd: 52, volume: 0.26 });
+        this.playNoiseBurst(0.55, { filterType: 'bandpass', freqStart: 2100, freqEnd: 460, volume: 0.13, delay: 0.06 });
+        this.playTone(96, 0.70, 'sawtooth', 0.14, 34);
+        this.playTone(144, 0.54, 'triangle', 0.11, 48);
+      }, 130);
+      [523, 659, 784, 1046].forEach((n, i) => {
+        setTimeout(() => {
+          this.playTone(n, 0.22, 'triangle', 0.075);
+        }, 200 + i * 65);
+      });
     }
   }
 

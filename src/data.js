@@ -23,6 +23,7 @@ export const ROD_RARITY_RATES = {
   4: { trash: 8.0,  common: 25.0, uncommon: 27.0, rare: 23.0, epic: 12.5, legendary: 4.5 },
   5: { trash: 6.0,  common: 22.0, uncommon: 26.0, rare: 23.0, epic: 14.0, legendary: 6.0, mythic: 2.2, secret: 0.8 },
   6: { trash: 2.0,  common: 14.0, uncommon: 18.0, rare: 20.0, epic: 24.0, legendary: 12.0, mythic: 5.5, secret: 4.5 },
+  7: { trash: 1.5,  common: 12.0, uncommon: 16.5, rare: 19.0, epic: 24.0, legendary: 14.5, mythic: 7.0, secret: 5.5 },
 };
 
 export const COSMIC_CRAFT_RECIPE = {
@@ -30,6 +31,13 @@ export const COSMIC_CRAFT_RECIPE = {
   coins: 50000,
   goldCrystals: 20,
   blueRunes: 2,
+};
+
+export const LAVA_MONOLITH_SEALS = {
+  rodId: 'lava_magma',
+  seal1: { title: 'Segel 1 — Uji Ketahanan', lavaCatches: 50, goldCrystals: 15 },
+  seal2: { title: 'Segel 2 — Uji Pemburu',   lavaMythics: 3,  magmaCores: 3 },
+  seal3: { title: 'Segel 3 — Uji Sultan',    coins: 100000 },
 };
 
 export const DAILY_QUESTS = [
@@ -148,6 +156,17 @@ export const ISLANDS = [
     waterBands: ['rgba(30, 58, 138, 0.78)', '#1e1b4b', '#172554', '#0f172a', '#090d24'],
     waveColor: 'rgba(167, 139, 250, 0.42)',
     desc: 'Gua kristal mistis tanpa toko! Ada Altar Rune Craft Tier 6, Rune Biru, 3 Mitos & 4 Secret raksasa!',
+  },
+  {
+    id: 'lava',
+    name: 'Goa Lava Purba',
+    shortName: 'Goa Lava',
+    room: 'dermaga-1',
+    ticketPrice: 35000,
+    accent: '#f97316',
+    waterBands: ['rgba(234, 88, 12, 0.84)', '#c2410c', '#9a3412', '#7c2d12', '#450a0a'],
+    waveColor: 'rgba(253, 224, 71, 0.50)',
+    desc: 'Kawah magma purba tanpa toko! Buka 3 Segel Monolith untuk Tier 7 + monster anomali & Plesiosaurus Magma!',
   },
 ];
 
@@ -299,6 +318,7 @@ export const RODS = [
     tier: 6,
     price: 0,
     craftOnly: true,
+    homeIsland: 'goa',
     luck: 4.8,
     biteSpeed: 2.18,
     zoneSize: 0.50,
@@ -306,7 +326,23 @@ export const RODS = [
     color: '#7c3aed',
     tipColor: '#38bdf8',
     fxType: 'cosmic_crystal',
-    desc: 'Craft eksklusif Altar Rune! Tarikan super cepat, Luck 2x & anti putus Secret Goa!',
+    desc: 'Spesialis Goa Kristal (cepat & anti putus). Di area lain tarikan T5, Hoki 2x tetap aktif!',
+  },
+  {
+    id: 'lava_magma',
+    name: 'Joran Magma Purba',
+    tier: 7,
+    price: 0,
+    craftOnly: true,
+    homeIsland: 'lava',
+    luck: 6.0,
+    biteSpeed: 2.38,
+    zoneSize: 0.52,
+    catchPower: 0.78,
+    color: '#b91c1c',
+    tipColor: '#fb923c',
+    fxType: 'lava_magma',
+    desc: 'Buka 3 Segel Monolith Goa Lava! Spesialis Lava (anti terbakar) + Hoki 2.5x semua area!',
   },
 ];
 
@@ -719,6 +755,138 @@ export const FISH_SPECIES = [
     caveGiant: true,
     palette: { body: '#f8fafc', belly: '#e0f2fe', fin: '#38bdf8', stripe: '#fbbf24', eye: '#38bdf8' },
     flavor: '[Goa Kristal] Entitas koi kristal bersayap penguasa tertinggi Goa Kristal!',
+  },
+
+  // --- GOA LAVA PURBA MATERIAL & EXCLUSIVE MONSTER ECOSYSTEM (19 Monsters + 1 Inti Magma!) ---
+  {
+    id: 'inti_magma', name: 'Inti Magma', rarity: 'mythic', island: 'lava', minTier: 5, weight: 32,
+    coins: 0, points: 4200, minKg: 4.0, maxKg: 14.0, difficulty: 0.94, sheet: 'fishLavaEndgame', sheetIndex: 7,
+    isMaterial: true, materialKey: 'magmaCores',
+    palette: { body: '#450a0a', belly: '#f97316', fin: '#fbbf24', stripe: '#fde047', eye: '#ffffff' },
+    flavor: '[Bahan Segel — Khusus Goa Lava] Inti batu magma membara untuk membuka Segel 2 Monolith!',
+  },
+  {
+    id: 'bara_guppy', name: 'Ikan Bara Mini', rarity: 'common', island: 'lava', minTier: 1, weight: 52,
+    coins: 58, points: 52, minKg: 0.2, maxKg: 0.75, difficulty: 0.40, sheet: 'fishLava', sheetIndex: 0,
+    palette: { body: '#ea580c', belly: '#fde047', fin: '#9a3412', stripe: '#fb923c', eye: '#0f172a' },
+    flavor: '[Goa Lava] Ikan kecil menyala yang berenang santai di tepi lava panas.',
+  },
+  {
+    id: 'kepiting_obsidian', name: 'Kepiting Obsidian', rarity: 'common', island: 'lava', minTier: 1, weight: 48,
+    coins: 74, points: 68, minKg: 0.8, maxKg: 2.8, difficulty: 0.44, sheet: 'fishLava', sheetIndex: 1,
+    palette: { body: '#1e1b4b', belly: '#f97316', fin: '#450a0a', stripe: '#fb923c', eye: '#fde047' },
+    flavor: '[Goa Lava] Capitnya sepanas besi pijar dari dasar kawah!',
+  },
+  {
+    id: 'salamander_magma', name: 'Salamander Magma', rarity: 'uncommon', island: 'lava', minTier: 1, weight: 52,
+    coins: 135, points: 135, minKg: 1.4, maxKg: 4.8, difficulty: 0.56, sheet: 'fishLava', sheetIndex: 2,
+    palette: { body: '#27272a', belly: '#f97316', fin: '#ea580c', stripe: '#fde047', eye: '#0f172a' },
+    flavor: '[Goa Lava] Salamander api lucu berinsang bara yang suka melompat!',
+  },
+  {
+    id: 'belut_lahar', name: 'Belut Lahar', rarity: 'uncommon', island: 'lava', minTier: 1, weight: 48,
+    coins: 170, points: 175, minKg: 2.8, maxKg: 9.5, difficulty: 0.62, sheet: 'fishLava', sheetIndex: 3,
+    palette: { body: '#292524', belly: '#f97316', fin: '#dc2626', stripe: '#facc15', eye: '#fde047' },
+    flavor: '[Goa Lava] Belut obsidian panjang dengan aliran magma di sekujur tubuh.',
+  },
+  {
+    id: 'ubur_api', name: 'Ubur-Ubur Bara', rarity: 'rare', island: 'lava', minTier: 2, weight: 52,
+    coins: 330, points: 350, minKg: 1.8, maxKg: 7.2, difficulty: 0.69, sheet: 'fishLava', sheetIndex: 4,
+    palette: { body: '#dc2626', belly: '#fde047', fin: '#f97316', stripe: '#fb923c', eye: '#ffffff' },
+    flavor: '[Goa Lava] Tentakelnya memercikkan api seperti kembang api bawah tanah!',
+  },
+  {
+    id: 'pari_vulkanik', name: 'Pari Vulkanik', rarity: 'rare', island: 'lava', minTier: 2, weight: 48,
+    coins: 410, points: 430, minKg: 6.0, maxKg: 22.0, difficulty: 0.73, sheet: 'fishLava', sheetIndex: 5,
+    palette: { body: '#18181b', belly: '#fb923c', fin: '#ea580c', stripe: '#facc15', eye: '#fde047' },
+    flavor: '[Goa Lava] Meluncur cepat di bawah lapisan lava cair yang membara.',
+  },
+  {
+    id: 'kura_kaldera', name: 'Penyu Kaldera', rarity: 'epic', island: 'lava', minTier: 3, weight: 52,
+    coins: 960, points: 1080, minKg: 18.0, maxKg: 62.0, difficulty: 0.82, sheet: 'fishLava', sheetIndex: 6,
+    palette: { body: '#44403c', belly: '#f97316', fin: '#78716c', stripe: '#fbbf24', eye: '#f97316' },
+    flavor: '[Goa Lava] Punggungnya adalah gunung berapi mini yang masih berasap!',
+  },
+  {
+    id: 'hiu_magma', name: 'Hiu Magma Purba', rarity: 'epic', island: 'lava', minTier: 3, weight: 48,
+    coins: 1180, points: 1320, minKg: 28.0, maxKg: 94.0, difficulty: 0.85, sheet: 'fishLava', sheetIndex: 7,
+    palette: { body: '#27272a', belly: '#ea580c', fin: '#f97316', stripe: '#fde047', eye: '#ef4444' },
+    flavor: '[Goa Lava] Predator ganas yang rahangnya dipenuhi bara cair!',
+  },
+  {
+    id: 'naga_bara', name: 'Ikan Naga Bara', rarity: 'legendary', island: 'lava', minTier: 4, weight: 52,
+    coins: 2450, points: 2950, minKg: 32.0, maxKg: 110.0, difficulty: 0.90, sheet: 'fishLava', sheetIndex: 8,
+    palette: { body: '#dc2626', belly: '#fde047', fin: '#f59e0b', stripe: '#f97316', eye: '#fef08a' },
+    flavor: '[Goa Lava] Arwana api berlapis sisik emas pijar kebanggaan kawah!',
+  },
+  {
+    id: 'golem_obsidian', name: 'Golem Ikan Obsidian', rarity: 'legendary', island: 'lava', minTier: 4, weight: 48,
+    coins: 2950, points: 3550, minKg: 58.0, maxKg: 195.0, difficulty: 0.92, sheet: 'fishLava', sheetIndex: 9,
+    palette: { body: '#1c1917', belly: '#f97316', fin: '#44403c', stripe: '#facc15', eye: '#fde047' },
+    flavor: '[Goa Lava] Monster batu vulkanik hidup bertangan raksasa & inti lava!',
+  },
+  {
+    id: 'phoenix_api', name: 'Phoenix Api Abadi', rarity: 'mythic', island: 'lava', minTier: 5, weight: 26,
+    coins: 5400, points: 7000, minKg: 76.0, maxKg: 240.0, difficulty: 0.95, sheet: 'fishLava', sheetIndex: 10,
+    caveGiant: true,
+    palette: { body: '#ef4444', belly: '#fde047', fin: '#f97316', stripe: '#fef08a', eye: '#ffffff' },
+    flavor: '[Goa Lava] Makhluk mitos api abadi yang bangkit dari inti magma!',
+  },
+  {
+    id: 'naga_magma', name: 'Naga Magma Purba', rarity: 'mythic', island: 'lava', minTier: 5, weight: 26,
+    coins: 6400, points: 8400, minKg: 110.0, maxKg: 340.0, difficulty: 0.96, sheet: 'fishLava', sheetIndex: 11,
+    caveGiant: true,
+    palette: { body: '#27272a', belly: '#f97316', fin: '#dc2626', stripe: '#fde047', eye: '#fef08a' },
+    flavor: '[Goa Lava] Naga penguasa gunung api bersisik obsidian & surai lahar!',
+  },
+  {
+    id: 'hydra_lava', name: 'Monster Hydra Lava', rarity: 'mythic', island: 'lava', minTier: 5, weight: 24,
+    coins: 6900, points: 9000, minKg: 98.0, maxKg: 310.0, difficulty: 0.96, sheet: 'fishLavaEndgame', sheetIndex: 0,
+    caveGiant: true,
+    palette: { body: '#450a0a', belly: '#ea580c', fin: '#f97316', stripe: '#facc15', eye: '#fde047' },
+    flavor: '[Goa Lava] Monster ikan purba bergigi tajam & sirip duri bara!',
+  },
+  {
+    id: 'tengkorak_magma', name: 'Ikan Tengkorak Magma', rarity: 'mythic', island: 'lava', minTier: 5, weight: 24,
+    coins: 7400, points: 9800, minKg: 86.0, maxKg: 275.0, difficulty: 0.97, sheet: 'fishLavaEndgame', sheetIndex: 6,
+    caveGiant: true,
+    palette: { body: '#44403c', belly: '#f97316', fin: '#dc2626', stripe: '#fde047', eye: '#ef4444' },
+    flavor: '[Goa Lava] Kerangka monster purba yang masih menyala oleh roh magma!',
+  },
+  {
+    id: 'plesio_magma', name: 'Plesiosaurus Magma', rarity: 'secret', island: 'lava', minTier: 5, weight: 24,
+    coins: 12500, points: 17500, minKg: 185.0, maxKg: 520.0, difficulty: 0.99, sheet: 'fishLavaEndgame', sheetIndex: 1,
+    caveGiant: true,
+    palette: { body: '#1c1917', belly: '#f97316', fin: '#ea580c', stripe: '#fde047', eye: '#fb923c' },
+    flavor: '[Goa Lava] Dinosaurus air purba berleher panjang berurat magma pijar!',
+  },
+  {
+    id: 'kraken_kawah', name: 'Kraken Kawah Hitam', rarity: 'secret', island: 'lava', minTier: 5, weight: 22,
+    coins: 13800, points: 19200, minKg: 160.0, maxKg: 460.0, difficulty: 0.99, sheet: 'fishLavaEndgame', sheetIndex: 2,
+    caveGiant: true,
+    palette: { body: '#18181b', belly: '#ea580c', fin: '#dc2626', stripe: '#facc15', eye: '#fde047' },
+    flavor: '[Goa Lava] Kraken obsidian raksasa penghuni palung kawah terdalam!',
+  },
+  {
+    id: 'mata_magma', name: 'Anomali Mata Magma', rarity: 'secret', island: 'lava', minTier: 5, weight: 20,
+    coins: 14800, points: 20800, minKg: 135.0, maxKg: 410.0, difficulty: 0.99, sheet: 'fishLavaEndgame', sheetIndex: 3,
+    caveGiant: true,
+    palette: { body: '#27272a', belly: '#f97316', fin: '#dc2626', stripe: '#fde047', eye: '#fef08a' },
+    flavor: '[Goa Lava] Anomali mata api raksasa dikelilingi pecahan batu kawah!',
+  },
+  {
+    id: 'leviathan_inti', name: 'Leviathan Inti Bumi', rarity: 'secret', island: 'lava', minTier: 5, weight: 18,
+    coins: 16500, points: 23500, minKg: 220.0, maxKg: 590.0, difficulty: 0.99, sheet: 'fishLavaEndgame', sheetIndex: 4,
+    caveGiant: true,
+    palette: { body: '#292524', belly: '#fde047', fin: '#f97316', stripe: '#ffffff', eye: '#fde047' },
+    flavor: '[Goa Lava] Ular naga inti planet berjantung magma putih menyilaukan!',
+  },
+  {
+    id: 'iblis_kaldera', name: 'Raja Iblis Kaldera', rarity: 'secret', island: 'lava', minTier: 5, weight: 16,
+    coins: 18500, points: 26500, minKg: 180.0, maxKg: 510.0, difficulty: 0.99, sheet: 'fishLavaEndgame', sheetIndex: 5,
+    caveGiant: true,
+    palette: { body: '#1c1917', belly: '#dc2626', fin: '#f97316', stripe: '#fde047', eye: '#fde047' },
+    flavor: '[Goa Lava] Penguasa bermahkota kawah magma — memutus tali di bawah Tier 7!',
   },
 ];
 

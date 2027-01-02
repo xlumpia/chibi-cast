@@ -205,6 +205,17 @@ const GOA_PROP_INDEX = {
   lantern:  2,
 };
 
+const LAVA_STRUCTURE_INDEX = {
+  monolith: 0,
+  portal:   1,
+};
+
+const LAVA_PROP_INDEX = {
+  spire:   0,
+  vent:    1,
+  brazier: 2,
+};
+
 export const PLAYER_FRAMES = {
   IDLE_1: 0,
   IDLE_2: 1,
@@ -245,25 +256,33 @@ export function createSpriteBank(platform) {
     fishSakura:      { img: null, ready: false, cols: 4, rows: 3, cellW: 128, cellH: 96 },
     fishGoa:         { img: null, ready: false, cols: 4, rows: 3, cellW: 128, cellH: 96 },
     fishGoaEndgame:  { img: null, ready: false, cols: 4, rows: 2, cellW: 128, cellH: 96 },
+    fishLava:        { img: null, ready: false, cols: 4, rows: 3, cellW: 128, cellH: 96 },
+    fishLavaEndgame: { img: null, ready: false, cols: 4, rows: 2, cellW: 128, cellH: 96 },
     rods:            { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
     rodSkins:        { img: null, ready: false, cols: 4, rows: 1, cellW: 96, cellH: 96 },
     rodCosmicCrystal:{ img: null, ready: false, cols: 1, rows: 1, cellW: 96, cellH: 96 },
+    rodLavaMagma:    { img: null, ready: false, cols: 1, rows: 1, cellW: 96, cellH: 96 },
     dockProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
     rawaProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
     sakuraProps:     { img: null, ready: false, cols: 3, rows: 1, cellW: 160, cellH: 160 },
     goaStructures:   { img: null, ready: false, cols: 2, rows: 1, cellW: 256, cellH: 256 },
     goaProps:        { img: null, ready: false, cols: 3, rows: 1, cellW: 160, cellH: 160 },
+    lavaStructures:  { img: null, ready: false, cols: 2, rows: 1, cellW: 256, cellH: 256 },
+    lavaProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 160, cellH: 160 },
     island:          { img: null, ready: false },
     island2:         { img: null, ready: false },
     islandSakura:    { img: null, ready: false },
     islandGoa:       { img: null, ready: false },
+    islandLava:      { img: null, ready: false },
     pier:            { img: null, ready: false },
     pierSakura:      { img: null, ready: false },
     pierGoa:         { img: null, ready: false },
+    pierLava:        { img: null, ready: false },
     sky:             { img: null, ready: false },
     sky2:            { img: null, ready: false },
     skySakura:       { img: null, ready: false },
     skyGoa:          { img: null, ready: false },
+    skyLava:         { img: null, ready: false },
   };
 
   function loadSheet(key, src) {
@@ -302,25 +321,33 @@ export function createSpriteBank(platform) {
   loadSheet('fishSakura',       './assets/fish_sakura_sheet.png?v=9');
   loadSheet('fishGoa',          './assets/fish_goa_sheet.png?v=19');
   loadSheet('fishGoaEndgame',   './assets/fish_goa_endgame_sheet.png?v=19');
+  loadSheet('fishLava',         './assets/fish_lava_sheet.png?v=24');
+  loadSheet('fishLavaEndgame',  './assets/fish_lava_endgame_sheet.png?v=24');
   loadSheet('rods',             './assets/rods_sheet.png');
   loadSheet('rodSkins',         './assets/rod_skins_sheet.png?v=13');
   loadSheet('rodCosmicCrystal', './assets/rod_cosmic_crystal.png?v=19');
+  loadSheet('rodLavaMagma',     './assets/rod_lava_magma.png?v=24');
   loadSheet('dockProps',        './assets/dock_props.png');
   loadSheet('rawaProps',        './assets/rawa_props.png?v=7');
   loadSheet('sakuraProps',      './assets/sakura_props.png?v=9');
   loadSheet('goaStructures',    './assets/goa_structures_sheet.png?v=19');
   loadSheet('goaProps',         './assets/goa_props.png?v=19');
+  loadSheet('lavaStructures',   './assets/lava_structures_sheet.png?v=24');
+  loadSheet('lavaProps',        './assets/lava_props.png?v=24');
   loadSheet('island',           './assets/island_terrain.png');
   loadSheet('island2',          './assets/island2_terrain.png?v=4');
   loadSheet('islandSakura',     './assets/sakura_terrain.png?v=9');
   loadSheet('islandGoa',        './assets/goa_terrain.png?v=19');
+  loadSheet('islandLava',       './assets/lava_terrain.png?v=24');
   loadSheet('pier',             './assets/pier_deck.png');
   loadSheet('pierSakura',       './assets/sakura_deck.png?v=9');
   loadSheet('pierGoa',          './assets/goa_deck.png?v=19');
+  loadSheet('pierLava',         './assets/lava_deck.png?v=24');
   loadSheet('sky',              './assets/sky_bg.png');
   loadSheet('sky2',             './assets/sky_bg_2.png?v=4');
   loadSheet('skySakura',        './assets/sky_bg_sakura.png?v=9');
   loadSheet('skyGoa',           './assets/sky_bg_goa.png?v=19');
+  loadSheet('skyLava',          './assets/sky_bg_lava.png?v=24');
 
   function getIconSprite(name, primary = '#fbbf24') {
     const key = `icon:${name}:${primary}`;
@@ -478,11 +505,24 @@ export function createSpriteBank(platform) {
     return drawAtlasCell(ctx, images.goaProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
   }
 
+  function drawLavaStructure(ctx, key, centerX, bottomY, size = 190, flipX = false) {
+    const col = LAVA_STRUCTURE_INDEX[key];
+    if (col === undefined) return false;
+    return drawAtlasCell(ctx, images.lavaStructures, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
+  }
+
+  function drawLavaProp(ctx, propKey, centerX, bottomY, size = 96, flipX = false) {
+    const col = LAVA_PROP_INDEX[propKey];
+    if (col === undefined) return false;
+    return drawAtlasCell(ctx, images.lavaProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
+  }
+
   function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0, rodSkinId = 'none') {
     const skinCol = rodSkinId && rodSkinId !== 'none' ? ROD_SKIN_INDEX_MAP[rodSkinId] : undefined;
     const useSkin = skinCol !== undefined && images.rodSkins.ready && images.rodSkins.img;
+    const useLavaMagma = !useSkin && rodId === 'lava_magma' && images.rodLavaMagma.ready && images.rodLavaMagma.img;
     const useCosmicCrystal = !useSkin && rodId === 'crystal_cosmic' && images.rodCosmicCrystal.ready && images.rodCosmicCrystal.img;
-    const col = useSkin ? skinCol : useCosmicCrystal ? 0 : Math.min(4, ROD_INDEX_MAP[rodId] ?? 0);
+    const col = useSkin ? skinCol : (useLavaMagma || useCosmicCrystal) ? 0 : Math.min(4, ROD_INDEX_MAP[rodId] ?? 0);
     const pivotU = 0.16 * size;
     const pivotV = 0.84 * size;
     const tipDxLocal = (0.88 - 0.16) * size;
@@ -495,7 +535,13 @@ export function createSpriteBank(platform) {
     const tipX = handX + facing * rdx;
     const tipY = handY + rdy;
 
-    const sheet = useSkin ? images.rodSkins : useCosmicCrystal ? images.rodCosmicCrystal : images.rods;
+    const sheet = useSkin
+      ? images.rodSkins
+      : useLavaMagma
+        ? images.rodLavaMagma
+        : useCosmicCrystal
+          ? images.rodCosmicCrystal
+          : images.rods;
     if (sheet.ready && sheet.img) {
       ctx.save();
       ctx.imageSmoothingEnabled = false;
@@ -531,6 +577,9 @@ export function createSpriteBank(platform) {
     if (skinCol !== undefined && images.rodSkins.ready && images.rodSkins.img) {
       return drawAtlasCell(ctx, images.rodSkins, skinCol, 0, centerX - size / 2, centerY - size / 2, size, size, false);
     }
+    if (rodId === 'lava_magma' && images.rodLavaMagma.ready && images.rodLavaMagma.img) {
+      return drawAtlasCell(ctx, images.rodLavaMagma, 0, 0, centerX - size / 2, centerY - size / 2, size, size, false);
+    }
     if (rodId === 'crystal_cosmic' && images.rodCosmicCrystal.ready && images.rodCosmicCrystal.img) {
       return drawAtlasCell(ctx, images.rodCosmicCrystal, 0, 0, centerX - size / 2, centerY - size / 2, size, size, false);
     }
@@ -539,13 +588,15 @@ export function createSpriteBank(platform) {
   }
 
   function drawIslandTerrain(ctx, leftX, topY, drawW, drawH, islandId = 'chibi') {
-    const target = islandId === 'goa' && images.islandGoa.ready
-      ? images.islandGoa
-      : islandId === 'sakura' && images.islandSakura.ready
-        ? images.islandSakura
-        : islandId === 'rawa' && images.island2.ready
-          ? images.island2
-          : images.island;
+    const target = islandId === 'lava' && images.islandLava.ready
+      ? images.islandLava
+      : islandId === 'goa' && images.islandGoa.ready
+        ? images.islandGoa
+        : islandId === 'sakura' && images.islandSakura.ready
+          ? images.islandSakura
+          : islandId === 'rawa' && images.island2.ready
+            ? images.island2
+            : images.island;
     if (!target.ready || !target.img) return false;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -555,11 +606,13 @@ export function createSpriteBank(platform) {
   }
 
   function drawPierDeck(ctx, leftX, topY, drawW, drawH, islandId = 'chibi') {
-    const target = islandId === 'goa' && images.pierGoa.ready
-      ? images.pierGoa
-      : islandId === 'sakura' && images.pierSakura.ready
-        ? images.pierSakura
-        : images.pier;
+    const target = islandId === 'lava' && images.pierLava.ready
+      ? images.pierLava
+      : islandId === 'goa' && images.pierGoa.ready
+        ? images.pierGoa
+        : islandId === 'sakura' && images.pierSakura.ready
+          ? images.pierSakura
+          : images.pier;
     if (!target.ready || !target.img) return false;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -624,13 +677,15 @@ export function createSpriteBank(platform) {
   }
 
   function drawSkyBackdrop(ctx, width, horizonY, camX, worldWidth, islandId = 'chibi') {
-    const target = islandId === 'goa' && images.skyGoa.ready
-      ? images.skyGoa
-      : islandId === 'sakura' && images.skySakura.ready
-        ? images.skySakura
-        : islandId === 'rawa' && images.sky2.ready
-          ? images.sky2
-          : images.sky;
+    const target = islandId === 'lava' && images.skyLava.ready
+      ? images.skyLava
+      : islandId === 'goa' && images.skyGoa.ready
+        ? images.skyGoa
+        : islandId === 'sakura' && images.skySakura.ready
+          ? images.skySakura
+          : islandId === 'rawa' && images.sky2.ready
+            ? images.sky2
+            : images.sky;
     if (!target.ready || !target.img) return false;
     const img = target.img;
     const destH = Math.ceil(horizonY / 0.79);
@@ -661,6 +716,8 @@ export function createSpriteBank(platform) {
     drawSakuraProp,
     drawGoaStructure,
     drawGoaProp,
+    drawLavaStructure,
+    drawLavaProp,
     drawHeldRod,
     drawRodIcon,
     drawIslandTerrain,
