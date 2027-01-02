@@ -89,6 +89,14 @@ export const BOBBERS = [
   { id: 'rainbow', name: 'Pelampung Pelangi', price: 5000, accent: '#c084fc', splashColor: '#fde047', desc: 'Prisma warna-warni + kilau pelangi mewah!' },
 ];
 
+export const ROD_SKINS = [
+  { id: 'none',    name: 'Skin Asli Joran',     price: 0,    index: -1, accent: '#94a3b8', fxType: 'none',      desc: 'Tampilan asli joran utama yang sedang dipakai.' },
+  { id: 'thunder', name: 'Joran Petir Raijin',  price: 2800, index: 0,  accent: '#38bdf8', fxType: 'lightning', desc: 'Sambaran petir langit & ledakan listrik saat jatuh ke air!' },
+  { id: 'arcane',  name: 'Joran Sihir Sakura',  price: 3600, index: 1,  accent: '#f472b6', fxType: 'magic',     desc: 'Lingkaran sihir rune sakura berputar bercahaya di air!' },
+  { id: 'beam',    name: 'Joran Beam Langit',   price: 4800, index: 2,  accent: '#fde047', fxType: 'beam',      desc: 'Pilar cahaya kosmik memancar tinggi ke langit!' },
+  { id: 'dragon',  name: 'Joran Naga Emas',     price: 6800, index: 3,  accent: '#f97316', fxType: 'dragon',    desc: 'Ledakan cincin api emas + pilar aura naga membara!' },
+];
+
 export const PARTY_EVENT = {
   cost: 4500,
   durationSec: 180,
@@ -531,16 +539,16 @@ export const HANGOUT_PEERS = [
 
 export const MOCK_LEADERBOARD = {
   friends: [
-    { id: 'f1', name: 'Mika_Chibi', points: 1420, rod: 'Karbon Samudra', avatarColor: '#f43f5e' },
-    { id: 'f2', name: 'RakaPancing', points: 780, rod: 'Pancing Jati', avatarColor: '#0ea5e9' },
-    { id: 'f3', name: 'SintaKoi', points: 360, rod: 'Pancing Jati', avatarColor: '#a855f7' },
-    { id: 'f4', name: 'BudiSantuy', points: 120, rod: 'Pancing Bambu', avatarColor: '#22c55e' },
+    { id: 'f1', name: 'Mika_Chibi', points: 1420, rod: 'Karbon Samudra', avatarColor: '#f43f5e', characterId: 'girl' },
+    { id: 'f2', name: 'RakaPancing', points: 780, rod: 'Pancing Jati', avatarColor: '#0ea5e9', characterId: 'boy' },
+    { id: 'f3', name: 'SintaKoi', points: 360, rod: 'Pancing Jati', avatarColor: '#a855f7', characterId: 'miko_girl' },
+    { id: 'f4', name: 'BudiSantuy', points: 120, rod: 'Pancing Bambu', avatarColor: '#22c55e', characterId: 'dino' },
   ],
   global: [
-    { id: 'g1', name: 'SultanPaus99', points: 18450, rod: 'Joran Bintang', avatarColor: '#f59e0b' },
-    { id: 'g2', name: 'NekoAngler', points: 12300, rod: 'Joran Bintang', avatarColor: '#ec4899' },
-    { id: 'g3', name: 'KoiMasterID', points: 7840, rod: 'Joran Sultan Emas', avatarColor: '#38bdf8' },
-    { id: 'g4', name: 'Mika_Chibi', points: 1420, rod: 'Karbon Samudra', avatarColor: '#f43f5e' },
-    { id: 'g5', name: 'RakaPancing', points: 780, rod: 'Pancing Jati', avatarColor: '#0ea5e9' },
+    { id: 'g1', name: 'SultanPaus99', points: 18450, rod: 'Joran Bintang', avatarColor: '#f59e0b', characterId: 'sultan' },
+    { id: 'g2', name: 'NekoAngler', points: 12300, rod: 'Joran Bintang', avatarColor: '#ec4899', characterId: 'mermaid_girl' },
+    { id: 'g3', name: 'KoiMasterID', points: 7840, rod: 'Joran Sultan Emas', avatarColor: '#ef4444', characterId: 'samurai' },
+    { id: 'g4', name: 'Mika_Chibi', points: 1420, rod: 'Karbon Samudra', avatarColor: '#f43f5e', characterId: 'girl' },
+    { id: 'g5', name: 'RakaPancing', points: 780, rod: 'Pancing Jati', avatarColor: '#0ea5e9', characterId: 'boy' },
   ],
 };

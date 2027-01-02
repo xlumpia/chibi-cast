@@ -5,6 +5,7 @@
 
 import {
   RODS,
+  ROD_SKINS,
   ROD_RARITY_RATES,
   ISLANDS,
   CHARACTER_SKINS,
@@ -26,6 +27,8 @@ function createDefaultState() {
     equippedPetId: null,
     ownedBobbers: ['classic'],
     equippedBobberId: 'classic',
+    ownedRodSkins: ['none'],
+    equippedRodSkinId: 'none',
     unlockedIslands: ['chibi'],
     currentIslandId: 'chibi',
     coins: 0,
@@ -59,6 +62,10 @@ export function createGameState(platform) {
   if (!state.ownedBobbers.includes('classic')) state.ownedBobbers.unshift('classic');
   if (!state.ownedBobbers.includes(state.equippedBobberId)) state.equippedBobberId = 'classic';
 
+  if (!Array.isArray(state.ownedRodSkins)) state.ownedRodSkins = ['none'];
+  if (!state.ownedRodSkins.includes('none')) state.ownedRodSkins.unshift('none');
+  if (!state.ownedRodSkins.includes(state.equippedRodSkinId)) state.equippedRodSkinId = 'none';
+
   if (!Array.isArray(state.unlockedIslands)) state.unlockedIslands = ['chibi'];
   if (!state.unlockedIslands.includes('chibi')) state.unlockedIslands.unshift('chibi');
   if (!state.unlockedIslands.includes(state.currentIslandId)) state.currentIslandId = 'chibi';
@@ -88,6 +95,10 @@ export function createGameState(platform) {
 
   function getEquippedBobber() {
     return BOBBERS.find((b) => b.id === state.equippedBobberId) || BOBBERS[0];
+  }
+
+  function getEquippedRodSkin() {
+    return ROD_SKINS.find((rs) => rs.id === state.equippedRodSkinId) || ROD_SKINS[0];
   }
 
   function getSpeciesById(id) {
@@ -375,6 +386,24 @@ export function createGameState(platform) {
     return { ok: true, action: 'bought', bobber };
   }
 
+  function buyOrEquipRodSkin(rodSkinId) {
+    const rodSkin = ROD_SKINS.find((rs) => rs.id === rodSkinId);
+    if (!rodSkin) return { ok: false, reason: 'invalid' };
+    if (state.ownedRodSkins.includes(rodSkinId)) {
+      state.equippedRodSkinId = rodSkinId;
+      save();
+      return { ok: true, action: 'equipped', rodSkin };
+    }
+    if (state.coins < rodSkin.price) {
+      return { ok: false, reason: 'coins' };
+    }
+    state.coins -= rodSkin.price;
+    state.ownedRodSkins.push(rodSkinId);
+    state.equippedRodSkinId = rodSkinId;
+    save();
+    return { ok: true, action: 'bought', rodSkin };
+  }
+
   function unlockOrTravelIsland(islandId) {
     const island = ISLANDS.find((i) => i.id === islandId);
     if (!island) return { ok: false, reason: 'invalid' };
@@ -426,6 +455,7 @@ export function createGameState(platform) {
         points: state.points,
         rod: rod.name,
         avatarColor: skin.accent,
+        characterId: state.characterId,
         isMe: true,
       },
     ];
@@ -441,6 +471,7 @@ export function createGameState(platform) {
     getCurrentIsland,
     getEquippedPet,
     getEquippedBobber,
+    getEquippedRodSkin,
     getSpeciesById,
     rollFish,
     recordCatch,
@@ -457,6 +488,7 @@ export function createGameState(platform) {
     buyOrEquipSkin,
     buyOrEquipPet,
     buyOrEquipBobber,
+    buyOrEquipRodSkin,
     unlockOrTravelIsland,
     spendCoinsForParty,
     getCollectionProgress,

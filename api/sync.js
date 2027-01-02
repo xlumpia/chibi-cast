@@ -10,6 +10,7 @@ const VALID_ISLANDS = new Set(['chibi', 'rawa', 'sakura']);
 const VALID_SKINS = new Set(['boy', 'girl', 'sakura_girl', 'pirate', 'dino_pink', 'dino', 'queen', 'mermaid_girl', 'sultan', 'miko_girl', 'samurai']);
 const VALID_PETS = new Set(['cat', 'duck', 'crab', 'dragon']);
 const VALID_BOBBERS = new Set(['classic', 'duck', 'sakura', 'star', 'rainbow']);
+const VALID_ROD_SKINS = new Set(['none', 'thunder', 'arcane', 'beam', 'dragon']);
 
 export async function OPTIONS() {
   return optionsResponse();
@@ -36,6 +37,7 @@ export async function POST(request) {
     const islandId = VALID_ISLANDS.has(body.islandId) ? body.islandId : 'chibi';
     const petId = VALID_PETS.has(body.petId) ? body.petId : null;
     const bobberId = VALID_BOBBERS.has(body.bobberId) ? body.bobberId : 'classic';
+    const rodSkinId = VALID_ROD_SKINS.has(body.rodSkinId) ? body.rodSkinId : 'none';
 
     const peerRow = {
       player_id: playerId,
@@ -44,6 +46,7 @@ export async function POST(request) {
       name: String(body.name || 'Pemancing').slice(0, 18),
       character_id: charId,
       rod_id: String(body.rodId || 'bamboo').slice(0, 16),
+      rod_skin_id: rodSkinId,
       pet_id: petId,
       bobber_id: bobberId,
       x: Number.isFinite(body.x) ? Math.round(body.x) : 895,
@@ -84,7 +87,7 @@ export async function POST(request) {
     const cutoffIso = new Date(nowMs - 20000).toISOString();
     const [activeRows, chatRows, eventRows] = await Promise.all([
       sbRequest(
-        `room_peers?room=eq.${encodeURIComponent(room)}&last_seen=gte.${encodeURIComponent(cutoffIso)}&select=player_id,island_id,name,character_id,rod_id,pet_id,bobber_id,x,facing,is_walking,fishing_phase,bobber_x,bobber_y,last_catch_species,last_catch_name,last_catch_rarity,last_catch_kg,last_catch_at,held_species_id,held_kg,chat_text,chat_at&limit=15`
+        `room_peers?room=eq.${encodeURIComponent(room)}&last_seen=gte.${encodeURIComponent(cutoffIso)}&select=player_id,island_id,name,character_id,rod_id,rod_skin_id,pet_id,bobber_id,x,facing,is_walking,fishing_phase,bobber_x,bobber_y,last_catch_species,last_catch_name,last_catch_rarity,last_catch_kg,last_catch_at,held_species_id,held_kg,chat_text,chat_at&limit=15`
       ),
       sbRequest(
         `room_chat?room=eq.${encodeURIComponent(room)}&select=id,player_id,name,text,created_at&order=id.desc&limit=18`
@@ -103,6 +106,7 @@ export async function POST(request) {
         name: r.name,
         characterId: VALID_SKINS.has(r.character_id) ? r.character_id : 'boy',
         rodId: r.rod_id,
+        rodSkinId: VALID_ROD_SKINS.has(r.rod_skin_id) ? r.rod_skin_id : 'none',
         petId: VALID_PETS.has(r.pet_id) ? r.pet_id : null,
         bobberId: VALID_BOBBERS.has(r.bobber_id) ? r.bobber_id : 'classic',
         x: r.x,

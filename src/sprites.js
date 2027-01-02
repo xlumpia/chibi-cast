@@ -4,7 +4,7 @@
  * 2 distinct island terrains & skies, buildings, rods, and dock props.
  */
 
-import { FISH_SPECIES, RODS, PETS } from './data.js';
+import { FISH_SPECIES, RODS, ROD_SKINS, PETS } from './data.js';
 
 const ICON_GRIDS = {
   coin: [
@@ -102,6 +102,12 @@ FISH_SPECIES.forEach((sp, idx) => {
 const ROD_INDEX_MAP = {};
 RODS.forEach((r, idx) => {
   ROD_INDEX_MAP[r.id] = idx;
+});
+
+// Map rod skin id -> index (0..3) in assets/rod_skins_sheet.png
+const ROD_SKIN_INDEX_MAP = {};
+ROD_SKINS.forEach((rs) => {
+  if (rs.index >= 0) ROD_SKIN_INDEX_MAP[rs.id] = rs.index;
 });
 
 // Map pet id -> index (0..3) in assets/pets_sheet.png
@@ -212,6 +218,7 @@ export function createSpriteBank(platform) {
     fishIsland2:     { img: null, ready: false, cols: 4, rows: 2, cellW: 96, cellH: 72 },
     fishSakura:      { img: null, ready: false, cols: 4, rows: 3, cellW: 128, cellH: 96 },
     rods:            { img: null, ready: false, cols: 5, rows: 1, cellW: 96, cellH: 96 },
+    rodSkins:        { img: null, ready: false, cols: 4, rows: 1, cellW: 96, cellH: 96 },
     dockProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
     rawaProps:       { img: null, ready: false, cols: 3, rows: 1, cellW: 128, cellH: 128 },
     sakuraProps:     { img: null, ready: false, cols: 3, rows: 1, cellW: 160, cellH: 160 },
@@ -260,6 +267,7 @@ export function createSpriteBank(platform) {
   loadSheet('fishIsland2',      './assets/fish_island2_sheet.png');
   loadSheet('fishSakura',       './assets/fish_sakura_sheet.png?v=9');
   loadSheet('rods',             './assets/rods_sheet.png');
+  loadSheet('rodSkins',         './assets/rod_skins_sheet.png?v=12');
   loadSheet('dockProps',        './assets/dock_props.png');
   loadSheet('rawaProps',        './assets/rawa_props.png?v=7');
   loadSheet('sakuraProps',      './assets/sakura_props.png?v=9');
@@ -341,6 +349,22 @@ export function createSpriteBank(platform) {
     }
   }
 
+  function drawPlayerHeadshot(ctx, charId = 'boy', x, y, size = 32) {
+    const sheetKey = SKIN_SHEET_MAP[charId] || 'playerBoy';
+    const sheet = images[sheetKey] && images[sheetKey].ready ? images[sheetKey] : images.playerBoy;
+    if (!sheet.ready || !sheet.img) return false;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    // Crop the upper head/face area cleanly from IDLE_1 (col 0, row 0) of the 96x96 frame
+    ctx.drawImage(
+      sheet.img,
+      14, 2, 68, 60,
+      Math.round(x), Math.round(y), Math.round(size), Math.round(size)
+    );
+    ctx.restore();
+    return true;
+  }
+
   function drawPet(ctx, petId, centerX, footY, size = 44, flipX = false) {
     const col = PET_INDEX_MAP[petId];
     if (col === undefined) return false;
@@ -397,8 +421,10 @@ export function createSpriteBank(platform) {
     return drawAtlasCell(ctx, images.sakuraProps, col, 0, centerX - size / 2, bottomY - size, size, size, flipX);
   }
 
-  function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0) {
-    const col = ROD_INDEX_MAP[rodId] ?? 0;
+  function drawHeldRod(ctx, rodId, handX, handY, size = 66, facing = 1, rotRad = 0, rodSkinId = 'none') {
+    const skinCol = rodSkinId && rodSkinId !== 'none' ? ROD_SKIN_INDEX_MAP[rodSkinId] : undefined;
+    const useSkin = skinCol !== undefined && images.rodSkins.ready && images.rodSkins.img;
+    const col = useSkin ? skinCol : (ROD_INDEX_MAP[rodId] ?? 0);
     const pivotU = 0.16 * size;
     const pivotV = 0.84 * size;
     const tipDxLocal = (0.88 - 0.16) * size;
@@ -411,8 +437,8 @@ export function createSpriteBank(platform) {
     const tipX = handX + facing * rdx;
     const tipY = handY + rdy;
 
-    if (images.rods.ready && images.rods.img) {
-      const sheet = images.rods;
+    const sheet = useSkin ? images.rodSkins : images.rods;
+    if (sheet.ready && sheet.img) {
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       ctx.translate(Math.round(handX), Math.round(handY));
@@ -442,7 +468,11 @@ export function createSpriteBank(platform) {
     return { tipX, tipY };
   }
 
-  function drawRodIcon(ctx, rodId, centerX, centerY, size = 50) {
+  function drawRodIcon(ctx, rodId, centerX, centerY, size = 50, rodSkinId = 'none') {
+    const skinCol = rodSkinId && rodSkinId !== 'none' ? ROD_SKIN_INDEX_MAP[rodSkinId] : undefined;
+    if (skinCol !== undefined && images.rodSkins.ready && images.rodSkins.img) {
+      return drawAtlasCell(ctx, images.rodSkins, skinCol, 0, centerX - size / 2, centerY - size / 2, size, size, false);
+    }
     const col = ROD_INDEX_MAP[rodId] ?? 0;
     return drawAtlasCell(ctx, images.rods, col, 0, centerX - size / 2, centerY - size / 2, size, size, false);
   }
@@ -553,6 +583,7 @@ export function createSpriteBank(platform) {
     getIconSprite,
     drawPixelSprite,
     drawPlayer,
+    drawPlayerHeadshot,
     drawPet,
     drawNPC,
     drawBuilding,

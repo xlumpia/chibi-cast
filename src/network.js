@@ -121,6 +121,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         name: peerData.name || 'Pemancing',
         characterId: charId,
         rodId: peerData.rodId || 'bamboo',
+        rodSkinId: peerData.rodSkinId || 'none',
         petId: peerData.petId || null,
         petX: startX - 38,
         bobberId: peerData.bobberId || 'classic',
@@ -147,6 +148,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       if (VALID_ISLAND_IDS.has(peerData.islandId)) prev.islandId = peerData.islandId;
       if (VALID_SKIN_IDS.has(peerData.characterId)) prev.characterId = peerData.characterId;
       if (peerData.rodId) prev.rodId = peerData.rodId;
+      if ('rodSkinId' in peerData) prev.rodSkinId = peerData.rodSkinId || 'none';
       if ('petId' in peerData) prev.petId = peerData.petId || null;
       if (peerData.bobberId) prev.bobberId = peerData.bobberId;
       if (Number.isFinite(peerData.x)) prev.x = peerData.x;
@@ -273,6 +275,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         name: localPlayerName,
         characterId: store.state.characterId,
         rodId: rod.id,
+        rodSkinId: store.state.equippedRodSkinId || 'none',
         petId: store.state.equippedPetId || null,
         bobberId: store.state.equippedBobberId || 'classic',
         x: Math.round(initial.x || 895),
@@ -331,6 +334,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
           name: localPlayerName,
           characterId: store.state.characterId,
           rodId: store.getEquippedRod().id,
+          rodSkinId: store.state.equippedRodSkinId || 'none',
           petId: store.state.equippedPetId || null,
           bobberId: store.state.equippedBobberId || 'classic',
           x: Math.round(local.x || 895),
@@ -503,6 +507,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       isWalking: Boolean(localState.isWalking),
       characterId: store.state.characterId,
       rodId: store.getEquippedRod().id,
+      rodSkinId: store.state.equippedRodSkinId || 'none',
       petId: store.state.equippedPetId || null,
       bobberId: store.state.equippedBobberId || 'classic',
       fishingPhase: localState.fishingPhase,
@@ -511,7 +516,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
       heldFish,
     };
     const heldKey = heldFish ? `${heldFish.speciesId}:${heldFish.kg}` : 'none';
-    const key = `${payload.islandId}|${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.petId || ''}|${payload.bobberId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
+    const key = `${payload.islandId}|${payload.x}|${payload.facing}|${payload.isWalking}|${payload.characterId}|${payload.rodId}|${payload.rodSkinId}|${payload.petId || ''}|${payload.bobberId}|${payload.fishingPhase}|${payload.bobberX}|${payload.bobberY}|${heldKey}`;
     if (key === lastSentKey && now - lastSendTs < 3000) return;
 
     lastSentKey = key;
@@ -691,6 +696,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
             points: r.points,
             rod: r.rod || 'Pancing Bambu',
             avatarColor: skin.accent,
+            characterId: VALID_SKIN_IDS.has(r.characterId) ? r.characterId : 'boy',
             isMe: r.id === localPlayerId,
           };
         });
@@ -717,6 +723,7 @@ export function createNetworkManager(platform, store, callbacks = {}) {
         name: localPlayerName,
         characterId: store.state.characterId,
         rodId: rod.id,
+        rodSkinId: store.state.equippedRodSkinId || 'none',
         petId: store.state.equippedPetId || null,
         bobberId: store.state.equippedBobberId || 'classic',
         x: Math.round(local.x || 895),

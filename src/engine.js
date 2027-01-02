@@ -7,6 +7,7 @@
 import {
   WORLD,
   RODS,
+  ROD_SKINS,
   ISLANDS,
   CHARACTER_SKINS,
   PETS,
@@ -170,6 +171,8 @@ export function createGameEngine(platform) {
   const ripples = [];
   const particles = [];
   const floatTexts = [];
+  const splashEffects = [];
+  let catchShowcase = null;
   const seagulls = [
     { x: 160, yRatio: 0.16, speed: 20, phase: 0.2 },
     { x: 640, yRatio: 0.13, speed: 17, phase: 2.1 },
@@ -390,6 +393,66 @@ export function createGameEngine(platform) {
     }
   }
 
+  function spawnRodSplashVFX(worldX, waterY, rodSkinId) {
+    if (!rodSkinId || rodSkinId === 'none') return;
+    const fxMap = { thunder: 'lightning', arcane: 'magic', beam: 'beam', dragon: 'dragon' };
+    const type = fxMap[rodSkinId];
+    if (!type) return;
+
+    const maxLife = type === 'lightning' ? 0.95 : type === 'magic' ? 1.55 : type === 'beam' ? 1.35 : 1.45;
+    let bolt = null;
+    let branches = null;
+    if (type === 'lightning') {
+      bolt = [];
+      const steps = 10;
+      for (let i = 0; i <= steps; i++) {
+        const frac = i / steps;
+        const jitter = (i === 0 || i === steps) ? 0 : (Math.random() * 44 - 22);
+        bolt.push({ dx: jitter, frac });
+      }
+      branches = [
+        { startIdx: 3, dx1: -28 - Math.random() * 24, dy1: 42, dx2: -52 - Math.random() * 24, dy2: 96 },
+        { startIdx: 6, dx1: 24 + Math.random() * 22, dy1: 38, dx2: 46 + Math.random() * 22, dy2: 84 },
+      ];
+    }
+
+    splashEffects.push({
+      type,
+      worldX,
+      waterY,
+      life: maxLife,
+      maxLife,
+      bolt,
+      branches,
+    });
+
+    const pal = type === 'lightning'
+      ? ['#ffffff', '#38bdf8', '#fde047', '#7dd3fc']
+      : type === 'magic'
+        ? ['#fbcfe8', '#f472b6', '#fde047', '#ffffff']
+        : type === 'beam'
+          ? ['#ffffff', '#fde047', '#38bdf8', '#c084fc']
+          : ['#fef08a', '#fb923c', '#ef4444', '#facc15'];
+    const count = type === 'dragon' ? 32 : 26;
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * (0.08 + Math.random() * 0.84);
+      const spd = (type === 'beam' || type === 'dragon' ? 70 : 58) + Math.random() * 125;
+      particles.push({
+        x: worldX + (Math.random() * 16 - 8),
+        y: waterY,
+        vx: Math.cos(ang) * spd * (type === 'beam' ? 0.45 : 1),
+        vy: Math.sin(ang) * spd - (type === 'beam' ? 85 : 35),
+        size: 3 + Math.floor(Math.random() * 4),
+        color: pal[i % pal.length],
+        life: 0.65 + Math.random() * 0.55,
+        maxLife: 1.2,
+        gravity: type === 'magic' || type === 'beam' ? 55 : 165,
+      });
+    }
+    spawnRipple(worldX, waterY, 54);
+    spawnRipple(worldX, waterY, 34);
+  }
+
   function addFloatText(screenX, screenY, text, color = '#fef08a') {
     floatTexts.push({ x: screenX, y: screenY, text, color, life: 1.45, maxLife: 1.45 });
   }
@@ -471,19 +534,36 @@ export function createGameEngine(platform) {
   function completeCatch() {
     const caught = fishing.hooked;
     const { width, height } = platform.getSize();
+    const { pierY } = getLayoutMetrics(height);
+    const launchWorldX = fishing.bobberX || (player.x + player.facing * 32);
+    const launchY = fishing.bobberY || (pierY + 108);
     const result = store.recordCatch(caught);
     fishing.lastCatchResult = { caught, ...result };
     fishing.phase = 'idle';
     fishing.hooked = null;
     fishing.splashGlow = 0;
-    player.happyTimer = 2.6;
-    activeModal = 'catch';
-    modalScroll = 0;
+    player.happyTimer = 2.0;
+
+    // Launch spinning fish upward into the frameless upper-screen showcase (auto-stored in bucket!)
+    catchShowcase = {
+      species: caught.species,
+      kg: caught.kg,
+      points: caught.points,
+      isNew: result.isNew,
+      isRecordKg: result.isRecordKg,
+      startWorldX: launchWorldX,
+      startY: launchY,
+      elapsed: 0,
+      flyDur: 0.78,
+      totalDur: 3.55,
+    };
 
     const rarity = RARITIES[caught.species.rarity];
     net.sendCatch(caught);
-    spawnCelebration(player.x, height * 0.46, rarity.color);
-    addFloatText(width * 0.5, height * 0.36, `+${caught.points} POIN`, '#fef08a');
+    spawnSplash(launchWorldX, launchY, 18, rarity.color);
+    spawnRipple(launchWorldX, launchY, 44);
+    spawnCelebration(player.x, height * 0.44, rarity.color);
+    addFloatText(width * 0.5, height * 0.40, `+${caught.points} POIN • MASUK TAS!`, '#fef08a');
     platform.sfx.playCatch(rarity.order >= 3);
     platform.vibrate('heavy');
   }
@@ -682,6 +762,9 @@ export function createGameEngine(platform) {
           if (onScreen) {
             spawnBobberSplash(waterX, waterY, rpBobberId);
             spawnRipple(waterX, waterY, 34);
+            if (rp.rodSkinId && rp.rodSkinId !== 'none') {
+              spawnRodSplashVFX(waterX, waterY, rp.rodSkinId);
+            }
           }
         }
       } else {
@@ -779,6 +862,11 @@ export function createGameEngine(platform) {
         fishing.splashGlow = 1.0;
         spawnBobberSplash(fishing.targetX, fishing.targetY, equippedBobberId);
         spawnRipple(fishing.targetX, fishing.targetY, 34);
+        const myRodSkin = store.state.equippedRodSkinId || 'none';
+        if (myRodSkin !== 'none') {
+          spawnRodSplashVFX(fishing.targetX, fishing.targetY, myRodSkin);
+          platform.vibrate('medium');
+        }
       }
     } else if (fishing.phase === 'waiting') {
       fishing.timer += dt;
@@ -894,6 +982,36 @@ export function createGameEngine(platform) {
       ft.life -= dt;
       ft.y -= dt * 32;
       if (ft.life <= 0) floatTexts.splice(i, 1);
+    }
+    for (let i = splashEffects.length - 1; i >= 0; i--) {
+      splashEffects[i].life -= dt;
+      if (splashEffects[i].life <= 0) splashEffects.splice(i, 1);
+    }
+    if (catchShowcase) {
+      catchShowcase.elapsed += dt;
+      if (catchShowcase.elapsed < catchShowcase.flyDur && Math.random() < dt * 36) {
+        const fT = clamp(catchShowcase.elapsed / catchShowcase.flyDur, 0, 1);
+        const ease = 1 - Math.pow(1 - fT, 3);
+        const targetScreenX = width * 0.5;
+        const targetScreenY = Math.max(114, height * 0.21);
+        const sx = lerp(catchShowcase.startWorldX - camX, targetScreenX, ease);
+        const sy = lerp(catchShowcase.startY, targetScreenY, ease) - Math.sin(fT * Math.PI) * 58;
+        const rar = RARITIES[catchShowcase.species.rarity] || RARITIES.common;
+        particles.push({
+          x: sx + camX + (Math.random() * 14 - 7),
+          y: sy + (Math.random() * 14 - 7),
+          vx: (Math.random() * 2 - 1) * 28,
+          vy: 14 + Math.random() * 22,
+          size: 3 + Math.floor(Math.random() * 3),
+          color: Math.random() < 0.45 ? '#ffffff' : rar.color,
+          life: 0.45,
+          maxLife: 0.45,
+          gravity: 50,
+        });
+      }
+      if (catchShowcase.elapsed >= catchShowcase.totalDur) {
+        catchShowcase = null;
+      }
     }
   }
 
@@ -1901,7 +2019,7 @@ export function createGameEngine(platform) {
           : isRpCasting
             ? 0.28
             : 0.04;
-        const rpRod = sprites.drawHeldRod(ctx, rp.rodId || 'bamboo', rpHandX, rpHandY, 68, rp.facing, rpAngle);
+        const rpRod = sprites.drawHeldRod(ctx, rp.rodId || 'bamboo', rpHandX, rpHandY, 68, rp.facing, rpAngle, rp.rodSkinId || 'none');
 
         if (rp.fishingPhase && rp.fishingPhase !== 'idle') {
           const fallbackWaterX = clamp(
@@ -2006,7 +2124,7 @@ export function createGameEngine(platform) {
         : isCasting
           ? 0.28
           : 0.04;
-      const held = sprites.drawHeldRod(ctx, rod.id, handX, handY, 70, dir, rodAngle);
+      const held = sprites.drawHeldRod(ctx, rod.id, handX, handY, 70, dir, rodAngle, store.state.equippedRodSkinId || 'none');
       rodTipX = held.tipX;
       rodTipY = held.tipY;
     }
@@ -2089,8 +2207,11 @@ export function createGameEngine(platform) {
     }
     ctx.globalAlpha = 1;
 
-    // 10. Atmospheric Lighting, Sunbeams, Dusk/Night Grade, Warm Glow Pools & Vignette!
+    // 10. Atmospheric Lighting, Warm Glow Pools & Vignette!
     drawAtmosphericLighting(width, height, horizonY, pierY);
+
+    // 10b. Epic Rod Skin Splashdown VFX (Lightning Strike, Sakura Magic Circle, Sky Beam, Dragon Fire!)
+    drawSplashEffects(width, height);
 
     // 11. Floating Feedback Texts (always bright & readable above lighting!)
     for (const ft of floatTexts) {
@@ -2103,6 +2224,283 @@ export function createGameEngine(platform) {
       ctx.fillText(ft.text, ft.x, ft.y);
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawSplashEffects(width, height) {
+    if (splashEffects.length === 0) return;
+    ctx.save();
+    for (const fx of splashEffects) {
+      const sx = fx.worldX - camX;
+      if (sx < -160 || sx > width + 160) continue;
+      const p = clamp(1 - fx.life / fx.maxLife, 0, 1);
+      const fade = clamp(fx.life / (fx.maxLife * 0.45), 0, 1);
+
+      if (fx.type === 'lightning') {
+        const boltAlpha = p < 0.42 ? (1 - p / 0.42) : 0;
+        const flashAlpha = p < 0.25 ? (1 - p / 0.25) : 0;
+
+        if (flashAlpha > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          drawRadialGlow(sx, fx.waterY, 88 * (0.6 + p * 1.4), `rgba(186, 230, 253, ${(0.75 * flashAlpha).toFixed(2)})`, `rgba(56, 189, 248, ${(0.32 * flashAlpha).toFixed(2)})`);
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const ringR = 16 + p * 76;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.85 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, ringR, ringR * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.75 * fade).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, ringR * 0.68, ringR * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (boltAlpha > 0.02 && fx.bolt) {
+          const topY = -12;
+          const drawBoltPath = () => {
+            ctx.beginPath();
+            fx.bolt.forEach((seg, idx) => {
+              const bx = sx + seg.dx * (1 - seg.frac * 0.25);
+              const by = lerp(topY, fx.waterY, seg.frac);
+              if (idx === 0) ctx.moveTo(bx, by);
+              else ctx.lineTo(bx, by);
+            });
+            ctx.stroke();
+          };
+          ctx.strokeStyle = `rgba(56, 189, 248, ${(0.65 * boltAlpha).toFixed(2)})`;
+          ctx.lineWidth = 11;
+          drawBoltPath();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${(0.90 * boltAlpha).toFixed(2)})`;
+          ctx.lineWidth = 5;
+          drawBoltPath();
+          ctx.strokeStyle = `rgba(255, 255, 255, ${boltAlpha.toFixed(2)})`;
+          ctx.lineWidth = 2.4;
+          drawBoltPath();
+
+          for (const br of fx.branches || []) {
+            const origin = fx.bolt[br.startIdx];
+            if (!origin) continue;
+            const ox = sx + origin.dx;
+            const oy = lerp(topY, fx.waterY, origin.frac);
+            ctx.strokeStyle = `rgba(125, 211, 252, ${(0.85 * boltAlpha).toFixed(2)})`;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(ox, oy);
+            ctx.lineTo(ox + br.dx1, oy + br.dy1);
+            ctx.lineTo(ox + br.dx2, oy + br.dy2);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      } else if (fx.type === 'magic') {
+        const grow = Math.min(1, p * 3.2);
+        const R = 58 * grow;
+        const spin = time * 2.6 + p * 3.0;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        const pilW = 46 * grow * (1 - p * 0.25);
+        const grad = ctx.createLinearGradient(sx, fx.waterY, sx, fx.waterY - 220);
+        grad.addColorStop(0, `rgba(244, 114, 182, ${(0.46 * fade).toFixed(2)})`);
+        grad.addColorStop(0.55, `rgba(253, 224, 71, ${(0.20 * fade).toFixed(2)})`);
+        grad.addColorStop(1, 'rgba(244, 114, 182, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(sx - pilW * 0.5, fx.waterY - 220, pilW, 220);
+
+        ctx.translate(sx, fx.waterY);
+        ctx.scale(1, 0.38);
+        ctx.rotate(spin);
+
+        ctx.strokeStyle = `rgba(244, 114, 182, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, R * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+
+        for (let tri = 0; tri < 2; tri++) {
+          ctx.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const a = (k * Math.PI * 2) / 3 + (tri * Math.PI) / 3;
+            const px = Math.cos(a) * R * 0.78;
+            const py = Math.sin(a) * R * 0.78;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = tri === 0
+            ? `rgba(251, 207, 232, ${(0.90 * fade).toFixed(2)})`
+            : `rgba(253, 224, 71, ${(0.82 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * fade).toFixed(2)})`;
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI * 2) / 6;
+          ctx.fillRect(Math.cos(a) * R * 0.89 - 3, Math.sin(a) * R * 0.89 - 3, 6, 6);
+        }
+        ctx.restore();
+      } else if (fx.type === 'beam') {
+        const expand = Math.min(1, p * 4.5);
+        const beamW = (44 * expand) * (0.45 + 0.55 * fade);
+        const coreW = beamW * 0.42;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bGrad = ctx.createLinearGradient(sx - beamW, 0, sx + beamW, 0);
+        bGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+        bGrad.addColorStop(0.3, `rgba(56, 189, 248, ${(0.45 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.5, `rgba(254, 240, 138, ${(0.82 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.7, `rgba(56, 189, 248, ${(0.45 * fade).toFixed(2)})`);
+        bGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = bGrad;
+        ctx.fillRect(sx - beamW, 0, beamW * 2, fx.waterY);
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.88 * fade).toFixed(2)})`;
+        ctx.fillRect(sx - coreW * 0.5, 0, coreW, fx.waterY);
+
+        drawRadialGlow(sx, fx.waterY, 72 * fade + 16, `rgba(255, 255, 255, ${(0.72 * fade).toFixed(2)})`, `rgba(253, 224, 71, ${(0.30 * fade).toFixed(2)})`);
+        const r1 = 18 + p * 84;
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, r1, r1 * 0.35, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(0.78 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, r1 * 0.62, r1 * 0.22, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (fx.type === 'dragon') {
+        const grow = Math.min(1, p * 4.0);
+        const colW = (38 * grow) * (0.5 + 0.5 * fade);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        const dGrad = ctx.createLinearGradient(sx, fx.waterY, sx, fx.waterY - 260);
+        dGrad.addColorStop(0, `rgba(251, 146, 60, ${(0.75 * fade).toFixed(2)})`);
+        dGrad.addColorStop(0.45, `rgba(239, 68, 68, ${(0.45 * fade).toFixed(2)})`);
+        dGrad.addColorStop(0.8, `rgba(253, 224, 71, ${(0.22 * fade).toFixed(2)})`);
+        dGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = dGrad;
+        ctx.fillRect(sx - colW, fx.waterY - 260, colW * 2, 260);
+
+        for (let ri = 0; ri < 3; ri++) {
+          const ringY = fx.waterY - p * (120 + ri * 55) - ri * 14;
+          const ringR = (26 + ri * 10) * (1 - p * 0.25) + p * 26;
+          ctx.strokeStyle = ri % 2 === 0
+            ? `rgba(253, 224, 71, ${(0.92 * fade).toFixed(2)})`
+            : `rgba(249, 115, 22, ${(0.88 * fade).toFixed(2)})`;
+          ctx.lineWidth = 3.2 - ri * 0.5;
+          ctx.beginPath();
+          ctx.ellipse(sx, ringY, ringR, ringR * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        drawRadialGlow(sx, fx.waterY, 82 * fade + 12, `rgba(254, 240, 138, ${(0.78 * fade).toFixed(2)})`, `rgba(239, 68, 68, ${(0.34 * fade).toFixed(2)})`);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawCatchShowcase(width, height) {
+    if (!catchShowcase || activeModal) return;
+    const cs = catchShowcase;
+    const rar = RARITIES[cs.species.rarity] || RARITIES.common;
+    const targetX = width * 0.5;
+    const targetY = Math.max(118, height * 0.21);
+
+    const flyT = clamp(cs.elapsed / cs.flyDur, 0, 1);
+    const easeOut = 1 - Math.pow(1 - flyT, 3);
+    const fadeOut = cs.elapsed > cs.totalDur - 0.5
+      ? clamp((cs.totalDur - cs.elapsed) / 0.5, 0, 1)
+      : 1;
+
+    const startScreenX = clamp(cs.startWorldX - camX, 40, width - 40);
+    const curX = flyT < 1 ? lerp(startScreenX, targetX, easeOut) : targetX;
+    const hoverBob = flyT >= 1 ? Math.sin((cs.elapsed - cs.flyDur) * 5.2) * 5 : 0;
+    const curY = flyT < 1
+      ? lerp(cs.startY, targetY, easeOut) - Math.sin(flyT * Math.PI) * 60
+      : targetY + hoverBob;
+
+    const spinAngle = flyT < 1 ? (easeOut * Math.PI * 4) : Math.sin((cs.elapsed - cs.flyDur) * 3.5) * 0.06;
+    const popScale = flyT < 1 ? lerp(0.52, 1.12, easeOut) : 1.0 + Math.sin((cs.elapsed - cs.flyDur) * 4) * 0.04;
+    const fishW = Math.round(112 * popScale);
+    const fishH = Math.round(84 * popScale);
+
+    ctx.save();
+    ctx.globalAlpha = fadeOut;
+
+    // Soft frameless rarity radiance behind the fish (NO box, NO frame!)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glowR = (rar.order >= 4 ? 76 : 56) * popScale;
+    const g = ctx.createRadialGradient(curX, curY, 4, curX, curY, glowR);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    g.addColorStop(0.45, rar.color);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = fadeOut * 0.52;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(curX, curY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Spinning/floating frameless fish sprite
+    ctx.save();
+    ctx.translate(Math.round(curX), Math.round(curY));
+    ctx.rotate(spinAngle);
+    sprites.drawFish(ctx, cs.species, 0, 0, fishW, fishH, false, false);
+    ctx.restore();
+
+    // Frameless crisp Name & Weight text right below the floating fish
+    if (flyT > 0.65) {
+      const txtAlpha = clamp((flyT - 0.65) / 0.35, 0, 1) * fadeOut;
+      ctx.globalAlpha = txtAlpha;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const nameY = curY + fishH * 0.5 + 16;
+      const badgePrefix = cs.isNew ? '★ BARU! ' : cs.isRecordKg ? '★ REKOR! ' : '';
+      const displayTitle = `${badgePrefix}${cs.species.name}`;
+
+      ctx.font = `bold 15px ${FONT_FAMILY}`;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+      ctx.fillText(displayTitle, curX - 1.5, nameY);
+      ctx.fillText(displayTitle, curX + 1.5, nameY);
+      ctx.fillText(displayTitle, curX, nameY - 1.5);
+      ctx.fillText(displayTitle, curX, nameY + 1.5);
+      ctx.fillText(displayTitle, curX + 2, nameY + 2);
+      ctx.fillStyle = rar.color;
+      ctx.fillText(displayTitle, curX, nameY);
+
+      const weightTxt = `${cs.kg} kg`;
+      const weightY = nameY + 18;
+      ctx.font = `bold 13px ${FONT_FAMILY}`;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+      ctx.fillText(weightTxt, curX - 1.5, weightY);
+      ctx.fillText(weightTxt, curX + 1.5, weightY);
+      ctx.fillText(weightTxt, curX, weightY - 1.5);
+      ctx.fillText(weightTxt, curX, weightY + 1.5);
+      ctx.fillText(weightTxt, curX + 2, weightY + 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(weightTxt, curX, weightY);
+    }
+
+    ctx.restore();
   }
 
   function drawTopHUD(width) {
@@ -3049,7 +3447,9 @@ export function createGameEngine(platform) {
       }
 
       const rowH = 82;
-      modalMaxScroll = Math.max(0, RODS.length * (rowH + 10) - listH + 24);
+      const skinRowH = 76;
+      const totalRodsH = 22 + RODS.length * (rowH + 10) + 34 + ROD_SKINS.length * (skinRowH + 8) + 28;
+      modalMaxScroll = Math.max(0, totalRodsH - listH);
       modalScroll = clamp(modalScroll, 0, modalMaxScroll);
 
       ctx.save();
@@ -3057,8 +3457,17 @@ export function createGameEngine(platform) {
       ctx.rect(mx + 8, listTop, mw - 16, listH);
       ctx.clip();
 
-      RODS.forEach((rod, idx) => {
-        const ry = listTop + idx * (rowH + 10) - modalScroll;
+      let curY = listTop - modalScroll;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fed7aa';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText('⚓ JORAN UTAMA (Stats & Rarity)', mx + 14, curY + 10);
+      curY += 22;
+
+      RODS.forEach((rod) => {
+        const ry = curY;
+        curY += rowH + 10;
         if (ry + rowH < listTop || ry > listTop + listH) return;
 
         const owned = store.state.ownedRodIds.includes(rod.id);
@@ -3104,6 +3513,68 @@ export function createGameEngine(platform) {
                 net.notifyCosmeticsChanged();
                 platform.sfx.playCoin();
                 addFloatText(width / 2, height * 0.25, res.action === 'bought' ? `BELI ${rod.name}!` : `PAKAI ${rod.name}`, '#7dd3fc');
+              } else {
+                platform.sfx.playFail();
+                addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
+              }
+            },
+          });
+        }
+      });
+
+      // --- SECTION 2: ROD SKINS (Cosmetic Look + Dramatic Splashdown VFX!) ---
+      curY += 10;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fde047';
+      ctx.font = `bold 11px ${FONT_FAMILY}`;
+      ctx.fillText('✦ SKIN JORAN (Kosmetik + Efek Ledakan Air!)', mx + 14, curY + 10);
+      curY += 24;
+
+      ROD_SKINS.forEach((rs) => {
+        const ry = curY;
+        curY += skinRowH + 8;
+        if (ry + skinRowH < listTop || ry > listTop + listH) return;
+
+        const owned = store.state.ownedRodSkins.includes(rs.id);
+        const equipped = (store.state.equippedRodSkinId || 'none') === rs.id;
+        const canAfford = store.state.coins >= rs.price;
+
+        drawPixelBox(mx + 12, ry, mw - 24, skinRowH, equipped ? '#312e81' : '#1e293b', equipped ? rs.accent : '#334155');
+        drawPixelBox(mx + 18, ry + 10, 52, 56, '#0f172a', rs.accent);
+        sprites.drawRodIcon(ctx, store.state.equippedRodId, mx + 44, ry + 38, 48, rs.id);
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 11px ${FONT_FAMILY}`;
+        ctx.fillText(rs.name, mx + 78, ry + 20);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = `9px ${FONT_FAMILY}`;
+        const d1 = rs.desc.slice(0, 29);
+        const d2 = rs.desc.slice(29, 60);
+        ctx.fillText(d1, mx + 78, ry + 38);
+        if (d2) ctx.fillText(d2.trim(), mx + 78, ry + 51);
+        ctx.fillStyle = rs.accent;
+        ctx.font = `bold 9px ${FONT_FAMILY}`;
+        ctx.fillText(rs.id === 'none' ? 'Stats: Joran Utama' : 'Efek Spesial + Stats Joran Utama', mx + 78, ry + 65);
+
+        const btnY = ry + 20;
+        if (btnY >= listTop - 6 && btnY + 34 <= listTop + listH + 6) {
+          let label = rs.price > 0 ? `${formatNum(rs.price)} K` : 'GRATIS';
+          let fill = canAfford ? '#16a34a' : '#475569';
+          let highlight = canAfford ? '#4ade80' : '#64748b';
+          if (equipped) { label = 'DIPAKAI'; fill = '#7c3aed'; highlight = '#c084fc'; }
+          else if (owned) { label = 'PAKAI'; fill = '#2563eb'; highlight = '#60a5fa'; }
+
+          drawPixelButton(`rodskin_${rs.id}`, mx + mw - 98, btnY, 78, 34, label, {
+            fill, highlight, fontSize: 10,
+            onClick: () => {
+              const res = store.buyOrEquipRodSkin(rs.id);
+              if (res.ok) {
+                net.notifyCosmeticsChanged();
+                platform.sfx.playCoin();
+                addFloatText(width / 2, height * 0.25, res.action === 'bought' ? `BELI ${rs.name.toUpperCase()}!` : `SKIN: ${rs.name}`, rs.accent);
               } else {
                 platform.sfx.playFail();
                 addFloatText(width / 2, height * 0.25, 'Koin belum cukup!', '#fb7185');
@@ -3613,7 +4084,8 @@ export function createGameEngine(platform) {
               name: `${netStatus.playerName} (Kamu)`,
               points: store.state.points,
               rod: store.getEquippedRod().name,
-              avatarColor: store.state.characterId === 'girl' ? '#f43f5e' : '#38bdf8',
+              avatarColor: (CHARACTER_SKINS.find((s) => s.id === store.state.characterId) || CHARACTER_SKINS[0]).accent,
+              characterId: store.state.characterId,
               isMe: true,
             },
           ];
@@ -3652,16 +4124,25 @@ export function createGameEngine(platform) {
       ctx.font = `bold 16px ${FONT_FAMILY}`;
       ctx.fillText(`#${rank}`, mx + 34, ry + rowH / 2);
 
-      drawPixelBox(mx + 56, ry + 12, 26, 26, entry.avatarColor, '#0f172a');
+      // Real chibi character headshot portrait in Leaderboard!
+      const avX = mx + 52;
+      const avY = ry + 9;
+      const avSize = 34;
+      drawPixelBox(avX, avY, avSize, avSize, '#0f172a', entry.avatarColor || '#38bdf8');
+      const drewHead = sprites.drawPlayerHeadshot(ctx, entry.characterId || 'boy', avX + 1, avY + 1, avSize - 2);
+      if (!drewHead) {
+        ctx.fillStyle = entry.avatarColor || '#38bdf8';
+        ctx.fillRect(avX + 3, avY + 3, avSize - 6, avSize - 6);
+      }
 
       ctx.textAlign = 'left';
       ctx.fillStyle = entry.isMe ? '#fde047' : '#ffffff';
       ctx.font = `bold 12px ${FONT_FAMILY}`;
-      ctx.fillText(entry.name, mx + 92, ry + 19);
+      ctx.fillText(entry.name, mx + 94, ry + 19);
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = `10px ${FONT_FAMILY}`;
-      ctx.fillText(entry.rod, mx + 92, ry + 36);
+      ctx.fillText(entry.rod, mx + 94, ry + 36);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#7dd3fc';
@@ -4011,6 +4492,7 @@ export function createGameEngine(platform) {
 
     drawScene(width, height);
     drawTopHUD(width);
+    drawCatchShowcase(width, height);
     drawActionAndWalkControls(width, height);
     drawBottomNav(width, height);
     drawRoomChatPanel(width, height);
@@ -4019,8 +4501,6 @@ export function createGameEngine(platform) {
       drawCharSelectModal(width, height);
     } else if (activeModal === 'profile') {
       drawProfileModal(width, height);
-    } else if (activeModal === 'catch') {
-      drawCatchModal(width, height);
     } else if (activeModal === 'bucket') {
       drawBucketModal(width, height);
     } else if (activeModal === 'shop') {
