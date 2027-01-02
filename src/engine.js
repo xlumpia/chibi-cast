@@ -2286,7 +2286,7 @@ export function createGameEngine(platform) {
     const islandDrawX = -24 - camX;
     const islandDrawW = 735;
     const islandDrawH = isLava ? 132 : isGoa ? 148 : isSakura ? 170 : 200;
-    const islandTopY = isLava ? (islandGroundY - 16) : isGoa ? (islandGroundY - 22) : isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
+    const islandTopY = isLava ? (islandGroundY - 22) : isGoa ? (islandGroundY - 22) : isSakura ? (islandGroundY - 26) : (islandGroundY - 96);
 
     // Gentle animated sea foam along beach/lagoon shoreline (skipped on Sakura terrace & Caves!)
     if (!isSakura && !isCave) {
@@ -2520,8 +2520,8 @@ export function createGameEngine(platform) {
     // 4. REAL 16-BIT PNG FISHING DECK (Wooden Pier | Sakura Red Bridge | Goa Crystal Bridge | Goa Lava Obsidian Bridge!)
     const pierDrawX = WORLD.pierStartX - camX;
     const pierDrawW = WORLD.pierEndX - WORLD.pierStartX + 12;
-    const pierDrawH = isLava ? 218 : isGoa ? 198 : isSakura ? 190 : 168;
-    const pierTopY = isLava ? (pierY - 68) : isGoa ? (pierY - 66) : isSakura ? (pierY - 66) : (pierY - 94);
+    const pierDrawH = isLava ? 168 : isGoa ? 198 : isSakura ? 190 : 168;
+    const pierTopY = isLava ? (pierY - 64) : isGoa ? (pierY - 66) : isSakura ? (pierY - 66) : (pierY - 94);
     const fullWidthBridge = isSakura || isGoa || isLava;
     const shadeW = fullWidthBridge ? Math.max(pierDrawW, width - pierDrawX + 40) : Math.round(pierDrawW - 8);
 

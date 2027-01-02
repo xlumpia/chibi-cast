@@ -326,14 +326,14 @@ export function createSpriteBank(platform) {
   loadSheet('rods',             './assets/rods_sheet.png');
   loadSheet('rodSkins',         './assets/rod_skins_sheet.png?v=13');
   loadSheet('rodCosmicCrystal', './assets/rod_cosmic_crystal.png?v=19');
-  loadSheet('rodLavaMagma',     './assets/rod_lava_magma.png?v=24');
+  loadSheet('rodLavaMagma',     './assets/rod_lava_magma.png?v=25');
   loadSheet('dockProps',        './assets/dock_props.png');
   loadSheet('rawaProps',        './assets/rawa_props.png?v=7');
   loadSheet('sakuraProps',      './assets/sakura_props.png?v=9');
   loadSheet('goaStructures',    './assets/goa_structures_sheet.png?v=19');
   loadSheet('goaProps',         './assets/goa_props.png?v=19');
-  loadSheet('lavaStructures',   './assets/lava_structures_sheet.png?v=24');
-  loadSheet('lavaProps',        './assets/lava_props.png?v=24');
+  loadSheet('lavaStructures',   './assets/lava_structures_sheet.png?v=25');
+  loadSheet('lavaProps',        './assets/lava_props.png?v=25');
   loadSheet('island',           './assets/island_terrain.png');
   loadSheet('island2',          './assets/island2_terrain.png?v=4');
   loadSheet('islandSakura',     './assets/sakura_terrain.png?v=9');
@@ -342,7 +342,7 @@ export function createSpriteBank(platform) {
   loadSheet('pier',             './assets/pier_deck.png');
   loadSheet('pierSakura',       './assets/sakura_deck.png?v=9');
   loadSheet('pierGoa',          './assets/goa_deck.png?v=19');
-  loadSheet('pierLava',         './assets/lava_deck.png?v=24');
+  loadSheet('pierLava',         './assets/lava_deck.png?v=25');
   loadSheet('sky',              './assets/sky_bg.png');
   loadSheet('sky2',             './assets/sky_bg_2.png?v=4');
   loadSheet('skySakura',        './assets/sky_bg_sakura.png?v=9');
