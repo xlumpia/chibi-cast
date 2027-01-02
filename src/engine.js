@@ -173,6 +173,7 @@ export function createGameEngine(platform) {
   const floatTexts = [];
   const splashEffects = [];
   let catchShowcase = null;
+  let screenShake = 0;
   const seagulls = [
     { x: 160, yRatio: 0.16, speed: 20, phase: 0.2 },
     { x: 640, yRatio: 0.13, speed: 17, phase: 2.1 },
@@ -399,7 +400,8 @@ export function createGameEngine(platform) {
     const type = fxMap[rodSkinId];
     if (!type) return;
 
-    const maxLife = type === 'lightning' ? 0.95 : type === 'magic' ? 1.55 : type === 'beam' ? 1.35 : 1.45;
+    const maxLife = type === 'lightning' ? 0.95 : type === 'magic' ? 1.55 : type === 'beam' ? 1.35 : 1.90;
+    // Pre-generate jagged lightning segments & branches for thunder strike
     let bolt = null;
     let branches = null;
     if (type === 'lightning') {
@@ -426,31 +428,96 @@ export function createGameEngine(platform) {
       branches,
     });
 
+    if (type === 'dragon') {
+      screenShake = Math.max(screenShake, 7.5);
+    } else if (type === 'lightning' || type === 'beam') {
+      screenShake = Math.max(screenShake, 4.2);
+    }
+
     const pal = type === 'lightning'
       ? ['#ffffff', '#38bdf8', '#fde047', '#7dd3fc']
       : type === 'magic'
         ? ['#fbcfe8', '#f472b6', '#fde047', '#ffffff']
         : type === 'beam'
           ? ['#ffffff', '#fde047', '#38bdf8', '#c084fc']
-          : ['#fef08a', '#fb923c', '#ef4444', '#facc15'];
-    const count = type === 'dragon' ? 32 : 26;
+          : ['#ffffff', '#fef08a', '#facc15', '#fb923c', '#ef4444'];
+    const count = type === 'dragon' ? 48 : 26;
     for (let i = 0; i < count; i++) {
-      const ang = -Math.PI * (0.08 + Math.random() * 0.84);
-      const spd = (type === 'beam' || type === 'dragon' ? 70 : 58) + Math.random() * 125;
+      const ang = -Math.PI * (0.06 + Math.random() * 0.88);
+      const spd = (type === 'dragon' ? 88 : type === 'beam' ? 70 : 58) + Math.random() * (type === 'dragon' ? 155 : 125);
       particles.push({
-        x: worldX + (Math.random() * 16 - 8),
+        x: worldX + (Math.random() * 22 - 11),
         y: waterY,
         vx: Math.cos(ang) * spd * (type === 'beam' ? 0.45 : 1),
-        vy: Math.sin(ang) * spd - (type === 'beam' ? 85 : 35),
-        size: 3 + Math.floor(Math.random() * 4),
+        vy: Math.sin(ang) * spd - (type === 'beam' || type === 'dragon' ? 95 : 35),
+        size: (type === 'dragon' ? 4 : 3) + Math.floor(Math.random() * 4),
         color: pal[i % pal.length],
-        life: 0.65 + Math.random() * 0.55,
-        maxLife: 1.2,
-        gravity: type === 'magic' || type === 'beam' ? 55 : 165,
+        life: (type === 'dragon' ? 0.85 : 0.65) + Math.random() * 0.60,
+        maxLife: 1.45,
+        gravity: type === 'magic' || type === 'beam' ? 55 : type === 'dragon' ? 115 : 165,
       });
     }
-    spawnRipple(worldX, waterY, 54);
-    spawnRipple(worldX, waterY, 34);
+    spawnRipple(worldX, waterY, type === 'dragon' ? 74 : 54);
+    spawnRipple(worldX, waterY, type === 'dragon' ? 48 : 34);
+    if (type === 'dragon') spawnRipple(worldX, waterY, 96);
+  }
+
+  // Dramatic Mythic & Secret Boss Fish Burst (on hook, mid-reel surges, and grand catch finisher!)
+  function spawnBossFishBurst(worldX, waterY, rarityId, isFinisher = false) {
+    const isSecret = rarityId === 'secret';
+    const maxLife = isFinisher ? 1.85 : 1.15;
+
+    // Secret fish trigger cosmic teal-gold anomaly lightning bolts from the sky!
+    let bolt = null;
+    let branches = null;
+    if (isSecret) {
+      bolt = [];
+      const steps = 10;
+      for (let i = 0; i <= steps; i++) {
+        const frac = i / steps;
+        const jitter = (i === 0 || i === steps) ? 0 : (Math.random() * 52 - 26);
+        bolt.push({ dx: jitter, frac });
+      }
+      branches = [
+        { startIdx: 3, dx1: -34 - Math.random() * 24, dy1: 44, dx2: -62 - Math.random() * 26, dy2: 96 },
+        { startIdx: 6, dx1: 30 + Math.random() * 24, dy1: 40, dx2: 58 + Math.random() * 26, dy2: 90 },
+      ];
+    }
+
+    splashEffects.push({
+      type: isSecret ? 'boss_secret' : 'boss_mythic',
+      worldX,
+      waterY,
+      life: maxLife,
+      maxLife,
+      isFinisher,
+      bolt,
+      branches,
+    });
+
+    screenShake = Math.max(screenShake, isFinisher ? (isSecret ? 13 : 9.5) : (isSecret ? 10 : 7));
+
+    const pal = isSecret
+      ? ['#ffffff', '#2dd4bf', '#22d3ee', '#fde047', '#c084fc']
+      : ['#ffffff', '#fb7185', '#f43f5e', '#fde047', '#f472b6'];
+    const count = isFinisher ? (isSecret ? 54 : 44) : (isSecret ? 36 : 28);
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * (0.04 + Math.random() * 0.92);
+      const spd = (isFinisher ? 95 : 70) + Math.random() * 150;
+      particles.push({
+        x: worldX + (Math.random() * 24 - 12),
+        y: waterY,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (isFinisher ? 95 : 55),
+        size: 3 + Math.floor(Math.random() * 4),
+        color: pal[i % pal.length],
+        life: 0.75 + Math.random() * 0.65,
+        maxLife: 1.4,
+        gravity: 120,
+      });
+    }
+    spawnRipple(worldX, waterY, isFinisher ? 96 : 64);
+    spawnRipple(worldX, waterY, isFinisher ? 62 : 42);
   }
 
   function addFloatText(screenX, screenY, text, color = '#fef08a') {
@@ -527,6 +594,11 @@ export function createGameEngine(platform) {
     net.notifyFishingPhaseChanged();
     spawnSplash(fishing.bobberX, fishing.bobberY, 14, rarity.color);
     spawnRipple(fishing.bobberX, fishing.bobberY, 38);
+    if (rarity.order >= 6) {
+      spawnBossFishBurst(fishing.bobberX, fishing.bobberY, rarity.id, false);
+    } else if (rarity.order === 5) {
+      screenShake = Math.max(screenShake, 4.5);
+    }
     platform.sfx.playClick();
     platform.vibrate(rarity.order >= 4 ? 'heavy' : 'medium');
   }
@@ -562,6 +634,11 @@ export function createGameEngine(platform) {
     net.sendCatch(caught);
     spawnSplash(launchWorldX, launchY, 18, rarity.color);
     spawnRipple(launchWorldX, launchY, 44);
+    if (rarity.order >= 6) {
+      spawnBossFishBurst(launchWorldX, launchY, rarity.id, true);
+    } else if (rarity.order === 5) {
+      screenShake = Math.max(screenShake, 5.5);
+    }
     spawnCelebration(player.x, height * 0.44, rarity.color);
     addFloatText(width * 0.5, height * 0.40, `+${caught.points} POIN • MASUK TAS!`, '#fef08a');
     platform.sfx.playCatch(rarity.order >= 3);
@@ -955,6 +1032,39 @@ export function createGameEngine(platform) {
         spawnSplash(fishing.bobberX, fishing.bobberY, 2, rarity.order >= 4 ? rarity.color : '#e0f2fe');
       }
 
+      // Dramatic continuous tremor & periodic energy bursts when fighting MYTHIC (6) or SECRET (7) fish!
+      if (rarity.order >= 6) {
+        const isSecret = rarity.order >= 7;
+        const tensionTremor = (isSecret ? 3.8 : 2.4) + fishing.progress * (isSecret ? 3.8 : 2.6);
+        screenShake = Math.max(screenShake, tensionTremor);
+        if (Math.random() < dt * (isSecret ? 16 : 11)) {
+          const bossPal = isSecret
+            ? ['#2dd4bf', '#22d3ee', '#fde047', '#ffffff']
+            : ['#fb7185', '#f43f5e', '#fde047', '#ffffff'];
+          particles.push({
+            x: fishing.bobberX + (Math.random() * 28 - 14),
+            y: fishing.bobberY,
+            vx: (Math.random() * 2 - 1) * 85,
+            vy: -55 - Math.random() * 95,
+            size: 3 + Math.floor(Math.random() * 4),
+            color: bossPal[Math.floor(Math.random() * bossPal.length)],
+            life: 0.55 + Math.random() * 0.35,
+            maxLife: 0.9,
+            gravity: 135,
+          });
+        }
+        if (Math.random() < dt * (isSecret ? 2.1 : 1.4)) {
+          spawnRipple(fishing.bobberX, fishing.bobberY, isSecret ? 62 : 48);
+          if (isSecret) {
+            // Sudden mini anomaly lightning crackle during Secret fight!
+            spawnBossFishBurst(fishing.bobberX, fishing.bobberY, 'secret', false);
+          } else {
+            screenShake = Math.max(screenShake, 5.5);
+            spawnSplash(fishing.bobberX, fishing.bobberY, 10, '#fb7185');
+          }
+        }
+      }
+
       if (fishing.progress >= 1) {
         completeCatch();
       } else if (fishing.progress <= 0) {
@@ -986,6 +1096,9 @@ export function createGameEngine(platform) {
     for (let i = splashEffects.length - 1; i >= 0; i--) {
       splashEffects[i].life -= dt;
       if (splashEffects[i].life <= 0) splashEffects.splice(i, 1);
+    }
+    if (screenShake > 0) {
+      screenShake = Math.max(0, screenShake - dt * 16);
     }
     if (catchShowcase) {
       catchShowcase.elapsed += dt;
@@ -1589,10 +1702,17 @@ export function createGameEngine(platform) {
 
     ctx.restore();
 
-    // 2. Subtle Soft Edge Vignette for depth
+    // 2. Subtle Soft Edge Vignette (plus dramatic pulsing boss-fight edge aura on Mythic / Secret reeling!)
     const vig = ctx.createRadialGradient(width * 0.5, height * 0.48, width * 0.38, width * 0.5, height * 0.5, Math.max(width, height) * 0.78);
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vig.addColorStop(1, 'rgba(6, 12, 28, 0.15)');
+    if (fishing.phase === 'reeling' && fishing.hooked && RARITIES[fishing.hooked.species.rarity].order >= 6) {
+      const isSecret = RARITIES[fishing.hooked.species.rarity].order >= 7;
+      const bossPulse = 0.26 + 0.16 * Math.abs(Math.sin(time * (isSecret ? 10 : 7)));
+      vig.addColorStop(0.75, isSecret ? `rgba(13, 148, 136, ${(bossPulse * 0.45).toFixed(2)})` : `rgba(190, 18, 60, ${(bossPulse * 0.45).toFixed(2)})`);
+      vig.addColorStop(1, isSecret ? `rgba(45, 212, 191, ${bossPulse.toFixed(2)})` : `rgba(251, 113, 133, ${bossPulse.toFixed(2)})`);
+    } else {
+      vig.addColorStop(1, 'rgba(6, 12, 28, 0.15)');
+    }
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, width, height);
   }
@@ -1603,6 +1723,13 @@ export function createGameEngine(platform) {
     const islandGroundY = pierY;
     const island = store.getCurrentIsland();
     const party = net.getRoomParty();
+
+    ctx.save();
+    if (screenShake > 0.15) {
+      const sx = (Math.random() * 2 - 1) * screenShake;
+      const sy = (Math.random() * 2 - 1) * screenShake * 0.75;
+      ctx.translate(Math.round(sx), Math.round(sy));
+    }
 
     // 1. REAL PIXEL-ART SKY & DISTANT LANDSCAPE PNG (Per-Island Backdrop!)
     const drewSky = sprites.drawSkyBackdrop(ctx, width, horizonY, camX, WORLD.width, island.id);
@@ -2186,6 +2313,35 @@ export function createGameEngine(platform) {
 
       drawBobberSprite(bx, by, store.state.equippedBobberId || 'classic');
 
+      // Intense pulsing Energy Vortex Ring in water during MYTHIC & SECRET reeling!
+      if (isReeling && fishing.hooked && RARITIES[fishing.hooked.species.rarity].order >= 6) {
+        const isSecret = RARITIES[fishing.hooked.species.rarity].order >= 7;
+        const vr = (isSecret ? 46 : 38) + Math.sin(time * 14) * 6;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(bx, by);
+        ctx.scale(1, 0.38);
+        ctx.rotate(time * (isSecret ? 6.5 : 4.5));
+        ctx.strokeStyle = isSecret ? 'rgba(45, 212, 191, 0.92)' : 'rgba(251, 113, 133, 0.90)';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, vr, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          const px = Math.cos(a) * vr * 0.82;
+          const py = Math.sin(a) * vr * 0.82;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (fishing.phase === 'bite') {
         const pulse = 1 + Math.sin(time * 24) * 0.14;
         const ax = bx;
@@ -2224,6 +2380,7 @@ export function createGameEngine(platform) {
       ctx.fillText(ft.text, ft.x, ft.y);
     }
     ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   function drawSplashEffects(width, height) {
@@ -2384,32 +2541,208 @@ export function createGameEngine(platform) {
         ctx.stroke();
         ctx.restore();
       } else if (fx.type === 'dragon') {
-        const grow = Math.min(1, p * 4.0);
-        const colW = (38 * grow) * (0.5 + 0.5 * fade);
+        // GRAND GOLDEN INFERNO DRAGON VFX: Rotating Imperial Magic Circle + Full-Sky Molten Pillar + Helical Fire Ribbons + 4 Fire Rings!
+        const grow = Math.min(1, p * 3.8);
+        const R = 74 * grow;
+        const spin = time * 3.8 + p * 4.2;
+        const colW = (52 * grow) * (0.45 + 0.55 * fade);
+        const coreW = colW * 0.44;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
-        const dGrad = ctx.createLinearGradient(sx, fx.waterY, sx, fx.waterY - 260);
-        dGrad.addColorStop(0, `rgba(251, 146, 60, ${(0.75 * fade).toFixed(2)})`);
-        dGrad.addColorStop(0.45, `rgba(239, 68, 68, ${(0.45 * fade).toFixed(2)})`);
-        dGrad.addColorStop(0.8, `rgba(253, 224, 71, ${(0.22 * fade).toFixed(2)})`);
-        dGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = dGrad;
-        ctx.fillRect(sx - colW, fx.waterY - 260, colW * 2, 260);
+        // 1. Towering Full-Sky Molten Gold & Crimson Dragon Beam Pillar
+        const dBeam = ctx.createLinearGradient(sx - colW, 0, sx + colW, 0);
+        dBeam.addColorStop(0, 'rgba(220, 38, 38, 0)');
+        dBeam.addColorStop(0.24, `rgba(239, 68, 68, ${(0.52 * fade).toFixed(2)})`);
+        dBeam.addColorStop(0.5, `rgba(253, 224, 71, ${(0.92 * fade).toFixed(2)})`);
+        dBeam.addColorStop(0.76, `rgba(239, 68, 68, ${(0.52 * fade).toFixed(2)})`);
+        dBeam.addColorStop(1, 'rgba(220, 38, 38, 0)');
+        ctx.fillStyle = dBeam;
+        ctx.fillRect(sx - colW, 0, colW * 2, fx.waterY);
 
-        for (let ri = 0; ri < 3; ri++) {
-          const ringY = fx.waterY - p * (120 + ri * 55) - ri * 14;
-          const ringR = (26 + ri * 10) * (1 - p * 0.25) + p * 26;
-          ctx.strokeStyle = ri % 2 === 0
+        // Blinding white-gold inner core
+        ctx.fillStyle = `rgba(255, 251, 235, ${(0.88 * fade).toFixed(2)})`;
+        ctx.fillRect(sx - coreW * 0.5, 0, coreW, fx.waterY);
+
+        // 2. Twin Helical Dragon Flame Ribbons twisting up into the sky!
+        for (let strand = 0; strand < 2; strand++) {
+          ctx.beginPath();
+          for (let step = 0; step <= 26; step++) {
+            const frac = step / 26;
+            const hy = fx.waterY - frac * (fx.waterY * 0.92);
+            const twist = frac * Math.PI * 5 - time * 11 + strand * Math.PI;
+            const hx = sx + Math.sin(twist) * (34 * grow * (1 - frac * 0.35));
+            if (step === 0) ctx.moveTo(hx, hy);
+            else ctx.lineTo(hx, hy);
+          }
+          ctx.strokeStyle = strand === 0
             ? `rgba(253, 224, 71, ${(0.92 * fade).toFixed(2)})`
             : `rgba(249, 115, 22, ${(0.88 * fade).toFixed(2)})`;
-          ctx.lineWidth = 3.2 - ri * 0.5;
+          ctx.lineWidth = strand === 0 ? 4.5 : 3.2;
+          ctx.stroke();
+        }
+
+        // 3. Rotating Imperial Dragon Magic Circle directly beneath on the water surface!
+        ctx.save();
+        ctx.translate(sx, fx.waterY);
+        ctx.scale(1, 0.38);
+        ctx.rotate(spin);
+
+        // Triple concentric golden-crimson rune rings
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(0.96 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(239, 68, 68, ${(0.92 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, R * 0.80, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.88 * fade).toFixed(2)})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, R * 0.54, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 8-Pointed Imperial Dragon Star (two interlocking squares!)
+        for (let sq = 0; sq < 2; sq++) {
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2 + (sq * Math.PI) / 4;
+            const px = Math.cos(a) * R * 0.80;
+            const py = Math.sin(a) * R * 0.80;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = sq === 0
+            ? `rgba(253, 224, 71, ${(0.94 * fade).toFixed(2)})`
+            : `rgba(251, 146, 60, ${(0.90 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+        }
+
+        // 8 glowing ruby-gold rune nodes around outer rim
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI * 2) / 8;
+          ctx.fillStyle = k % 2 === 0
+            ? `rgba(255, 255, 255, ${(0.98 * fade).toFixed(2)})`
+            : `rgba(251, 146, 60, ${(0.95 * fade).toFixed(2)})`;
+          ctx.fillRect(Math.cos(a) * R * 0.90 - 4, Math.sin(a) * R * 0.90 - 4, 8, 8);
+        }
+        ctx.restore();
+
+        // 4. Four Expanding Molten Fire Shockwave Rings soaring upward!
+        for (let ri = 0; ri < 4; ri++) {
+          const ringY = fx.waterY - p * (150 + ri * 62) - ri * 14;
+          const ringR = (30 + ri * 12) * (1 - p * 0.20) + p * 38;
+          ctx.strokeStyle = ri % 2 === 0
+            ? `rgba(253, 224, 71, ${(0.95 * fade).toFixed(2)})`
+            : `rgba(239, 68, 68, ${(0.90 * fade).toFixed(2)})`;
+          ctx.lineWidth = 3.8 - ri * 0.5;
           ctx.beginPath();
           ctx.ellipse(sx, ringY, ringR, ringR * 0.34, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
 
-        drawRadialGlow(sx, fx.waterY, 82 * fade + 12, `rgba(254, 240, 138, ${(0.78 * fade).toFixed(2)})`, `rgba(239, 68, 68, ${(0.34 * fade).toFixed(2)})`);
+        // 5. Blazing impact flash dome on the water
+        drawRadialGlow(sx, fx.waterY, 108 * fade + 22, `rgba(255, 251, 235, ${(0.88 * fade).toFixed(2)})`, `rgba(239, 68, 68, ${(0.42 * fade).toFixed(2)})`);
+        ctx.restore();
+      } else if (fx.type === 'boss_mythic' || fx.type === 'boss_secret') {
+        // EPIC MYTHIC / SECRET BOSS EXPLOSION (Sky Beam + Magic Circle + Secret Anomaly Lightning!)
+        const isSecret = fx.type === 'boss_secret';
+        const grow = Math.min(1, p * 4.5);
+        const mult = fx.isFinisher ? 1.32 : 0.95;
+        const beamW = (46 * mult * grow) * (0.45 + 0.55 * fade);
+        const R = 64 * mult * grow;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Sky-piercing Rarity Pillar Beam
+        const bGrad = ctx.createLinearGradient(sx - beamW, 0, sx + beamW, 0);
+        bGrad.addColorStop(0, isSecret ? 'rgba(45, 212, 191, 0)' : 'rgba(244, 63, 94, 0)');
+        bGrad.addColorStop(0.28, isSecret ? `rgba(45, 212, 191, ${(0.55 * fade).toFixed(2)})` : `rgba(251, 113, 133, ${(0.55 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.5, `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`);
+        bGrad.addColorStop(0.72, isSecret ? `rgba(45, 212, 191, ${(0.55 * fade).toFixed(2)})` : `rgba(251, 113, 133, ${(0.55 * fade).toFixed(2)})`);
+        bGrad.addColorStop(1, isSecret ? 'rgba(45, 212, 191, 0)' : 'rgba(244, 63, 94, 0)');
+        ctx.fillStyle = bGrad;
+        ctx.fillRect(sx - beamW, 0, beamW * 2, fx.waterY);
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.88 * fade).toFixed(2)})`;
+        ctx.fillRect(sx - beamW * 0.22, 0, beamW * 0.44, fx.waterY);
+
+        // Rotating Boss Magic Rune Circle on the water
+        ctx.save();
+        ctx.translate(sx, fx.waterY);
+        ctx.scale(1, 0.38);
+        ctx.rotate(time * (isSecret ? 5.5 : 3.8));
+        ctx.strokeStyle = isSecret
+          ? `rgba(45, 212, 191, ${(0.95 * fade).toFixed(2)})`
+          : `rgba(251, 113, 133, ${(0.95 * fade).toFixed(2)})`;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, R, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.90 * fade).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI * 2) / 6;
+          const px = Math.cos(a) * R * 0.85;
+          const py = Math.sin(a) * R * 0.85;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+
+        // Secret Anomaly Lightning Strike from sky!
+        if (isSecret && fx.bolt && p < 0.5) {
+          const bAlpha = 1 - p / 0.5;
+          const drawSecretBolt = () => {
+            ctx.beginPath();
+            fx.bolt.forEach((seg, idx) => {
+              const bx = sx + seg.dx * (1 - seg.frac * 0.2);
+              const by = lerp(-12, fx.waterY, seg.frac);
+              if (idx === 0) ctx.moveTo(bx, by);
+              else ctx.lineTo(bx, by);
+            });
+            ctx.stroke();
+          };
+          ctx.strokeStyle = `rgba(45, 212, 191, ${(0.75 * bAlpha).toFixed(2)})`;
+          ctx.lineWidth = 12;
+          drawSecretBolt();
+          ctx.strokeStyle = `rgba(254, 240, 138, ${(0.92 * bAlpha).toFixed(2)})`;
+          ctx.lineWidth = 5;
+          drawSecretBolt();
+          ctx.strokeStyle = `rgba(255, 255, 255, ${bAlpha.toFixed(2)})`;
+          ctx.lineWidth = 2.4;
+          drawSecretBolt();
+        }
+
+        // Expanding Water Shockwave Explosion Rings
+        const rExp = 24 + p * (fx.isFinisher ? 115 : 82);
+        ctx.strokeStyle = isSecret
+          ? `rgba(45, 212, 191, ${(0.95 * fade).toFixed(2)})`
+          : `rgba(251, 113, 133, ${(0.95 * fade).toFixed(2)})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(sx, fx.waterY, rExp, rExp * 0.36, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        drawRadialGlow(
+          sx,
+          fx.waterY,
+          (fx.isFinisher ? 115 : 84) * fade + 18,
+          `rgba(255, 255, 255, ${(0.85 * fade).toFixed(2)})`,
+          isSecret ? `rgba(45, 212, 191, ${(0.45 * fade).toFixed(2)})` : `rgba(244, 63, 94, ${(0.45 * fade).toFixed(2)})`
+        );
         ctx.restore();
       }
     }
@@ -2437,17 +2770,37 @@ export function createGameEngine(platform) {
       : targetY + hoverBob;
 
     const spinAngle = flyT < 1 ? (easeOut * Math.PI * 4) : Math.sin((cs.elapsed - cs.flyDur) * 3.5) * 0.06;
-    const popScale = flyT < 1 ? lerp(0.52, 1.12, easeOut) : 1.0 + Math.sin((cs.elapsed - cs.flyDur) * 4) * 0.04;
+    const bossScaleBoost = rar.order >= 6 ? 1.24 : rar.order === 5 ? 1.12 : 1.0;
+    const popScale = (flyT < 1 ? lerp(0.52, 1.12, easeOut) : 1.0 + Math.sin((cs.elapsed - cs.flyDur) * 4) * 0.04) * bossScaleBoost;
     const fishW = Math.round(112 * popScale);
     const fishH = Math.round(84 * popScale);
 
     ctx.save();
     ctx.globalAlpha = fadeOut;
 
-    // Soft frameless rarity radiance behind the fish (NO box, NO frame!)
+    // Soft frameless rarity radiance behind the fish (NO box, NO frame!) + rotating starburst rays for Mythic & Secret!
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const glowR = (rar.order >= 4 ? 76 : 56) * popScale;
+    if (rar.order >= 6) {
+      ctx.save();
+      ctx.translate(curX, curY);
+      ctx.rotate(time * (rar.order >= 7 ? 2.4 : 1.6));
+      const rayCount = 8;
+      const rayLen = 84 * popScale;
+      for (let ri = 0; ri < rayCount; ri++) {
+        ctx.rotate((Math.PI * 2) / rayCount);
+        ctx.fillStyle = ri % 2 === 0 ? rar.color : '#fde047';
+        ctx.globalAlpha = fadeOut * 0.34;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-9, -rayLen);
+        ctx.lineTo(9, -rayLen);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    const glowR = (rar.order >= 6 ? 94 : rar.order >= 4 ? 76 : 56) * popScale;
     const g = ctx.createRadialGradient(curX, curY, 4, curX, curY, glowR);
     g.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
     g.addColorStop(0.45, rar.color);

@@ -267,7 +267,7 @@ export function createSpriteBank(platform) {
   loadSheet('fishIsland2',      './assets/fish_island2_sheet.png');
   loadSheet('fishSakura',       './assets/fish_sakura_sheet.png?v=9');
   loadSheet('rods',             './assets/rods_sheet.png');
-  loadSheet('rodSkins',         './assets/rod_skins_sheet.png?v=12');
+  loadSheet('rodSkins',         './assets/rod_skins_sheet.png?v=13');
   loadSheet('dockProps',        './assets/dock_props.png');
   loadSheet('rawaProps',        './assets/rawa_props.png?v=7');
   loadSheet('sakuraProps',      './assets/sakura_props.png?v=9');
